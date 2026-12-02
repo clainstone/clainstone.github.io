@@ -1,0 +1,265 @@
+---
+title: 'Hilbert spaces, orthogonal projections and the Riesz representation theorem'
+date: 2026-11-26
+lecture: 20
+published: 2026-12-02
+summary: 'A Hilbert space is a vector space with a scalar product that is complete for the induced norm, and a Banach space is a Hilbert space exactly when its norm satisfies the parallelogram identity. In a Hilbert space every point has a unique closest point in a closed subspace, its projection, characterized by orthogonality, and by the Riesz representation theorem every continuous linear functional is the scalar product with a unique vector, so that Hilbert spaces are reflexive.'
+index:
+  Remark 20.2: 'Cauchy–Schwarz inequality, parallelogram identity and the norm induced by a scalar product'
+  Example 20.4: 'The spaces ${L^2,}$ ${\ell^2,}$ $W^{1,2}((a, b))$ and $W_0^{1,2}((a, b))$ are Hilbert spaces'
+  Lemma 20.5: 'A Banach space is a Hilbert space if and only if the parallelogram identity holds'
+  Remark 20.6: 'For ${p \neq 2,}$ a space $L^p$ of dimension at least $2$ is not a Hilbert space'
+  Remark 20.7: 'A closed subspace of a Hilbert space is a Hilbert space with the same scalar product'
+  Definition 20.8: 'The relation ${x \perp y,}$ meaning ${\langle x, y \rangle = 0,}$ and the set $V^\perp$'
+  Remark 20.9: 'For a subspace ${V,}$ the set $V^\perp$ is a closed subspace'
+  Corollary 20.11: '$P_V$ is linear and continuous, ${x = P_V x + P_{V^\perp} x,}$ and $\|P_V\|_{\mathcal{L}} = 1$ if $V \neq \{0\}$'
+  Remark 20.12: 'Unique closest point in a nonempty closed convex set, characterized by an inequality'
+  Remark 20.13: 'The map ${\iota \colon u \mapsto L_u,}$ with ${L_u(v) = \langle u, v \rangle,}$ is an isometry into $H^*$'
+  Corollary 20.15: 'Every Hilbert space is reflexive'
+  Corollary 20.16: 'Weak convergence in $H$ via scalar products, weakly convergent subsequences, strong convergence'
+  Remark 20.17: 'A Hilbert space $H$ can be identified with its dual $H^*$'
+---
+
+import Projection from './Projection.svelte';
+import Convex from './Convex.svelte';
+import ConvexProjection from './ConvexProjection.svelte';
+import RieszProof from './RieszProof.svelte';
+
+The lecture studies Hilbert spaces.
+
+## Hilbert spaces
+
+**Definition 20.1 (Scalar product).** Let $H$ be a vector space. A *scalar product* on $H$ is a map ${\langle \cdot, \cdot \rangle \colon H \times H \to \mathbb{R}}$ such that:\
+**(i)** ${\langle x, x \rangle \ge 0}$ for every ${x \in H,}$ and ${\langle x, x \rangle = 0}$ if and only if ${x = 0;}$\
+**(ii)** it is symmetric: ${\langle x, y \rangle = \langle y, x \rangle}$ for all ${x, y \in H;}$\
+**(iii)** it is bilinear: ${\langle \alpha x_1 + \beta x_2, y \rangle = \alpha \langle x_1, y \rangle + \beta \langle x_2, y \rangle}$ for all ${x_1, x_2, y \in H}$ and all ${\alpha, \beta \in \mathbb{R}.}$
+
+We also define ${\|\cdot\| \colon H \to [0, +\infty)}$ by ${\|x\| := \sqrt{\langle x, x \rangle}.}$
+
+**Remark 20.2.** Let ${\langle \cdot, \cdot \rangle}$ be a scalar product on a vector space ${H.}$ Then:\
+**(i)** the [Cauchy–Schwarz inequality](https://en.wikipedia.org/wiki/Cauchy%E2%80%93Schwarz_inequality) holds: ${|\langle x, y \rangle| \le \sqrt{\langle x, x \rangle} \, \sqrt{\langle y, y \rangle},}$ that is, ${|\langle x, y \rangle| \le \|x\| \, \|y\|,}$ for all ${x, y \in H;}$\
+**(ii)** the [parallelogram identity](https://en.wikipedia.org/wiki/Parallelogram_law) holds: ${\|x + y\|^2 + \|x - y\|^2 = 2 \|x\|^2 + 2 \|y\|^2}$ for all ${x, y \in H;}$\
+**(iii)** the function $\|\cdot\|$ given by ${\|x\| = \sqrt{\langle x, x \rangle}}$ for ${x \in H}$ is a norm on ${H,}$ called the *norm induced by the scalar product*, so that ${(H, \|\cdot\|)}$ is a normed space.
+
+**Definition 20.3 (Hilbert space).** Let $H$ be a vector space with a scalar product ${\langle \cdot, \cdot \rangle,}$ endowed with the norm $\|\cdot\|$ induced by ${\langle \cdot, \cdot \rangle.}$ We say that $H$ is a *Hilbert space* if ${(H, \|\cdot\|)}$ is a Banach space.
+
+### Examples of Hilbert spaces
+
+**Example 20.4.** Let ${(\Omega, \mathcal{M}, \mu)}$ be a measure space and let ${-\infty < a < b < +\infty.}$ The spaces ${L^2(\Omega, \mathcal{M}, \mu),}$ ${\ell^2,}$ $W^{1,2}((a, b))$ and $W_0^{1,2}((a, b))$ are Hilbert spaces, with the scalar products
+
+$$
+\begin{aligned}
+\langle f, g \rangle &:= \int_\Omega f g \, d\mu && \text{for all } f, g \in L^2(\Omega, \mathcal{M}, \mu), \\
+\langle x, y \rangle &:= \sum_{k=0}^{\infty} x^{(k)} y^{(k)} && \text{for all } x, y \in \ell^2, \\
+\langle f, g \rangle_{W^{1,2}} &:= \int_a^b (f g + f' g') \, d\lambda && \text{for all } f, g \in W^{1,2}((a, b)), \\
+\langle f, g \rangle_{W_0^{1,2}} &:= \int_a^b f' g' \, d\lambda && \text{for all } f, g \in W_0^{1,2}((a, b)),
+\end{aligned}
+$$
+
+where $f'$ and $g'$ are the weak derivatives of $f$ and ${g.}$ For ${f \in W_0^{1,2}((a, b))}$ this gives ${\langle f, f \rangle_{W_0^{1,2}} = \|f'\|_2^2 = \|f\|_{W_0^{1,2}}^2,}$ with the norm of Example 10.21 (ii). In detail, the norm induced by $\langle \cdot, \cdot \rangle_{W^{1,2}}$ is ${(\|f\|_2^2 + \|f'\|_2^2)^{1/2},}$ which is equivalent to the norm $\|\cdot\|_{W^{1,2}}$ of Example 10.19.
+
+**Lemma 20.5.** Let ${(X, \|\cdot\|)}$ be a Banach space. Then $X$ is a Hilbert space, that is, $\|\cdot\|$ is induced by a scalar product on ${X,}$ if and only if $\|\cdot\|$ satisfies the parallelogram identity. In this case the scalar product is given by
+
+$$
+\langle x, y \rangle := \frac{1}{4} \bigl( \|x + y\|^2 - \|x - y\|^2 \bigr) \qquad \text{for all } x, y \in X.
+$$
+
+**Remark 20.6.** Let ${(\Omega, \mathcal{M}, \mu)}$ be a measure space and let ${p \in [1, \infty]}$ with ${p \neq 2.}$ If $L^p(\Omega, \mathcal{M}, \mu)$ has dimension at least ${2,}$ then it is not a Hilbert space: its norm $\|\cdot\|_p$ is not induced by a scalar product.
+
+**Remark 20.7.** Let $H$ be a Hilbert space and let ${V \subset H}$ be a closed subspace. Then $V$ is also a Hilbert space, with the scalar product of $H$ restricted to ${V.}$
+
+## Orthogonal projections
+
+**Definition 20.8.** Let $H$ be a Hilbert space and let ${x, y \in H.}$ We say that $x$ and $y$ are *orthogonal*, and we write ${x \perp y,}$ if ${\langle x, y \rangle = 0.}$ If ${V \subset H}$ is a subspace, we define
+
+$$
+V^\perp := \{ x \in H : \langle x, v \rangle = 0 \ \text{for every } v \in V \}.
+$$
+
+**Remark 20.9.** Let $H$ be a Hilbert space and let ${V \subset H}$ be a subspace. Then $V^\perp$ is a closed subspace of ${H.}$
+
+**Theorem 20.10 (Projection theorem).** Let $H$ be a Hilbert space, let ${V \subset H}$ be a closed subspace and let ${x \in H.}$ Then:\
+**(i)** there exists a unique ${h \in V}$ such that ${\|x - h\| = \inf_{v \in V} \|x - v\|,}$ the distance of $x$ from ${V;}$\
+**(ii)** a point $h$ of $V$ satisfies ${\|x - h\| = \inf_{v \in V} \|x - v\|}$ if and only if ${x - h \in V^\perp.}$ Here ${x - h \in V^\perp}$ means that ${\langle x - h, v \rangle = 0}$ for every ${v \in V,}$ as in Figure 20.1.
+
+<Projection />
+
+**Figure 20.1.** The drawing of Theorem 20.10: the closed subspace ${V,}$ drawn as a plane with the points $0$ and $h$ on it, the point $x$ above ${h,}$ and the vector $x - h$ from $h$ to ${x.}$
+
+**Notation.** The point $h$ of Theorem 20.10 (i) is called the *projection* of $x$ onto ${V,}$ and we write ${h = P_V(x).}$
+
+**Corollary 20.11.** Let $H$ be a Hilbert space, let ${V \subset H}$ be a closed subspace and let ${P_V \colon H \to V,}$ ${x \mapsto P_V(x),}$ be the projection onto ${V.}$ Then:\
+**(i)** the map $P_V$ is linear and continuous;\
+**(ii)** for every ${x \in H}$ we have ${x = P_V x + P_{V^\perp} x,}$ with ${\|x\|^2 = \|P_V x\|^2 + \|P_{V^\perp} x\|^2,}$ where $P_{V^\perp}$ is the projection onto the closed subspace $V^\perp$ of Remark 20.9;\
+**(iii)** if ${V \neq \{0\},}$ then ${\|P_V\|_{\mathcal{L}} = 1.}$
+
+**Proof (complete).** We prove Theorem 20.10, the projection theorem, starting with the existence in (i). Let
+
+$$
+d := \inf_{v \in V} \|x - v\| \ge 0,
+$$
+
+and let ${(v_n) \subset V}$ be such that ${\|x - v_n\| \to d}$ as ${n \to \infty.}$ The sequence $(v_n)$ is Cauchy. By the parallelogram identity, Remark 20.2 (ii), for all $n$ and $m$
+
+$$
+\begin{aligned}
+\|v_n - v_m\|^2 &= \|(x - v_m) - (x - v_n)\|^2 \\
+&= 2 \|x - v_m\|^2 + 2 \|x - v_n\|^2 - \|(x - v_m) + (x - v_n)\|^2 \\
+&= 2 \|x - v_m\|^2 + 2 \|x - v_n\|^2 - 4 \Bigl\| x - \frac{v_n + v_m}{2} \Bigr\|^2 \\
+&\le 2 \|x - v_m\|^2 + 2 \|x - v_n\|^2 - 4 d^2,
+\end{aligned}
+$$
+
+where the inequality holds because ${(v_n + v_m)/2 \in V,}$ so that ${\|x - (v_n + v_m)/2\| \ge d.}$ Both $2 \|x - v_m\|^2$ and $2 \|x - v_n\|^2$ tend to $2 d^2$ as ${n, m \to \infty.}$ Hence for every ${\varepsilon > 0}$ there exists $N$ such that ${\|v_n - v_m\|^2 \le \varepsilon}$ for all ${n, m \ge N.}$ As $H$ is complete, there exists ${h \in H}$ such that ${v_n \to h}$ in ${H.}$ Since $V$ is closed, ${h \in V,}$ and ${\|x - h\| = \lim_n \|x - v_n\| = d.}$
+
+The point $h$ is unique. Let ${h_1, h_2 \in V}$ be such that ${\|x - h_1\| = \|x - h_2\| = d.}$ By the parallelogram identity,
+
+$$
+\begin{aligned}
+\|h_1 - h_2\|^2 &= \|(x - h_2) - (x - h_1)\|^2 \\
+&= 2 \|x - h_2\|^2 + 2 \|x - h_1\|^2 - \|(x - h_2) + (x - h_1)\|^2 \\
+&= 2 d^2 + 2 d^2 - 4 \Bigl\| x - \frac{h_1 + h_2}{2} \Bigr\|^2 \\
+&\le 4 d^2 - 4 d^2 = 0,
+\end{aligned}
+$$
+
+because ${(h_1 + h_2)/2 \in V}$ gives ${\|x - (h_1 + h_2)/2\|^2 \ge d^2.}$ Hence ${h_1 = h_2.}$
+
+Now we prove (ii). Let ${h \in V}$ be such that ${\|x - h\| = \inf_{v \in V} \|x - v\| = d.}$ Let ${v \in V}$ and let ${f(t) := \|x - h + t v\|^2}$ for ${t \in \mathbb{R}.}$ Then ${f(0) = \|x - h\|^2 = d^2.}$ Moreover, ${h - t v \in V}$ for every ${t \in \mathbb{R},}$ hence ${f(t) = \|x - (h - t v)\|^2 \ge d^2,}$ and ${t = 0}$ is a minimum point of ${f.}$ Expanding the scalar product,
+
+$$
+f(t) = \|x - h\|^2 + t^2 \|v\|^2 + 2 t \langle x - h, v \rangle,
+$$
+
+so that $f$ is differentiable and, since ${t = 0}$ is a minimum point,
+
+$$
+0 = f'(0) = \bigl( 2 t \|v\|^2 + 2 \langle x - h, v \rangle \bigr) \big|_{t = 0} = 2 \langle x - h, v \rangle.
+$$
+
+Therefore ${\langle x - h, v \rangle = 0}$ for every ${v \in V,}$ that is, ${x - h \in V^\perp.}$
+
+Conversely, let ${h \in V}$ be such that ${x - h \in V^\perp,}$ and let ${v \in V.}$ Then ${h - v \in V,}$ so that ${\langle x - h, h - v \rangle = 0,}$ and
+
+$$
+\begin{aligned}
+\|x - v\|^2 &= \|(x - h) + (h - v)\|^2 \\
+&= \|x - h\|^2 + \|h - v\|^2 + 2 \langle x - h, h - v \rangle \\
+&= \|x - h\|^2 + \|h - v\|^2 \ge \|x - h\|^2.
+\end{aligned}
+$$
+
+That is, ${\|x - h\| \le \|x - v\|}$ for every ${v \in V,}$ hence ${\|x - h\| = \inf_{v \in V} \|x - v\|.}$ $\blacksquare$
+
+**Remark 20.12.** A proof similar to that of Theorem 20.10 gives the following. Let $H$ be a Hilbert space, let ${x \in H}$ and let ${C \subset H}$ be nonempty, closed and [convex](https://en.wikipedia.org/wiki/Convex_set), as in Figure 20.2. Then:\
+**(i)** there exists a unique ${h \in C}$ such that ${\|x - h\| = \inf_{v \in C} \|x - v\|;}$\
+**(ii)** a point $h$ of $C$ satisfies ${\|x - h\| = \inf_{v \in C} \|x - v\|}$ if and only if ${\langle x - h, v - h \rangle \le 0}$ for every ${v \in C,}$ as in Figure 20.3.
+
+<Convex />
+
+**Figure 20.2.** The drawing of convexity in Remark 20.12: the set ${C,}$ the region bounded by a closed curve, and two of its points $x$ and $y$ joined by a dotted segment.
+
+<ConvexProjection />
+
+**Figure 20.3.** The drawing of Remark 20.12 (ii): the set ${C,}$ a point $x$ outside it, the point $h$ on the boundary of $C$ with the tangent line there, a point $v$ of ${C,}$ and the vectors $x - h$ and ${v - h.}$
+
+## Dual of a Hilbert space
+
+**Remark 20.13.** Let $H$ be a Hilbert space and let ${u_0 \in H.}$ Consider ${L_{u_0} \in H^*}$ given by ${L_{u_0}(v) := \langle u_0, v \rangle \in \mathbb{R}}$ for every ${v \in H.}$ Then ${\|L_{u_0}\|_{H^*} = \|u_0\|.}$ Hence the map ${\iota \colon H \to H^*,}$ ${u \mapsto L_u,}$ is an isometry.
+
+**Proof (complete).** By the Cauchy–Schwarz inequality, Remark 20.2 (i), ${|\langle u_0, v \rangle| \le \|u_0\| \, \|v\| = \|u_0\|}$ for every ${v \in H}$ with ${\|v\| = 1.}$ If ${u_0 \neq 0,}$ the vector ${u_0/\|u_0\|}$ has norm $1$ and ${\langle u_0, u_0/\|u_0\| \rangle = \|u_0\|^2/\|u_0\| = \|u_0\|.}$ In detail, if ${u_0 = 0,}$ then ${L_{u_0} = 0}$ and both sides of the equality to prove vanish. Hence
+
+$$
+\|L_{u_0}\|_{H^*} = \sup_{\|v\| = 1} |L_{u_0}(v)| = \sup_{\|v\| = 1} |\langle u_0, v \rangle| = \|u_0\|. \tag*{$\blacksquare$}
+$$
+
+The question raised by Remark 20.13 is whether $\iota$ is surjective. The answer is yes.
+
+**Theorem 20.14 (Riesz representation in Hilbert spaces).** Let $H$ be a Hilbert space and let ${\iota \colon H \to H^*}$ be the map ${u \mapsto L_u,}$ where ${L_u(v) := \langle u, v \rangle}$ for every ${v \in H.}$ Then for every ${T \in H^*}$ there exists a unique ${u \in H}$ such that ${T = \iota(u).}$ In other words, for every ${T \in H^*}$ there exists a unique ${u \in H}$ such that
+
+$$
+T(v) = \langle u, v \rangle \qquad \text{for every } v \in H.
+$$
+
+Moreover, $\iota$ is an isometric isomorphism. In particular, if ${T = \iota(u),}$ then ${\|T\|_{H^*} = \|u\|.}$
+
+**Proof (complete).** Let ${T \in H^*.}$ We prove that there exists a unique ${u \in H}$ such that ${T(v) = \langle u, v \rangle}$ for every ${v \in H.}$ If ${T = 0,}$ then ${u = 0}$ works. Let now ${T \neq 0,}$ and let ${V := \operatorname{Ker} T,}$ a closed subspace of $H$ by Remark 13.13. Since $T$ is not zero, there is an $x$ in $H$ with ${T x \neq 0,}$ that is, ${V \subsetneq H.}$ Hence there exists ${z_0 \in H \setminus V,}$ and notice that ${T z_0 \neq 0.}$ Let ${h := P_V(z_0)}$ and ${z := z_0 - h,}$ as in Figure 20.4. Then ${z \in V^\perp}$ by the projection theorem, Theorem 20.10 (ii).
+
+<RieszProof />
+
+**Figure 20.4.** The drawing of the proof of Theorem 20.14: the closed subspace ${V = \operatorname{Ker} T,}$ drawn as a plane, the point ${h = P_V(z_0)}$ on it, the point $z_0$ above ${h,}$ and the vector ${z = z_0 - h}$ from $h$ to ${z_0.}$
+
+Moreover, ${T z = T z_0 - T h = T z_0 \neq 0,}$ where ${T h = 0}$ because ${h \in V = \operatorname{Ker} T.}$ In detail, ${z \neq 0}$ because ${T z \neq 0,}$ so that ${\|z\| > 0.}$ Let ${v \in H}$ and consider ${v - (T v / T z) \, z.}$ It belongs to ${\operatorname{Ker} T = V,}$ because
+
+$$
+T \Bigl( v - \frac{T v}{T z} \, z \Bigr) = T v - \frac{T v}{T z} \, T z = 0.
+$$
+
+Since ${z \perp V,}$ that is, ${z \in V^\perp,}$ it follows that
+
+$$
+0 = \Bigl\langle z, v - \frac{T v}{T z} \, z \Bigr\rangle = \langle z, v \rangle - \frac{T v}{T z} \, \langle z, z \rangle = \langle z, v \rangle - \frac{T v}{T z} \, \|z\|^2.
+$$
+
+Hence
+
+$$
+T v = \frac{\langle z, v \rangle \, T z}{\|z\|^2} = \Bigl\langle \frac{T z}{\|z\|^2} \, z, v \Bigr\rangle \qquad \text{for every } v \in H,
+$$
+
+and ${u := (T z / \|z\|^2) \, z}$ satisfies ${T v = \langle u, v \rangle}$ for every ${v \in H.}$
+
+For the uniqueness of ${u,}$ let ${u_1, u_2 \in H}$ be such that ${T v = \langle u_1, v \rangle = \langle u_2, v \rangle}$ for every ${v \in H.}$ Then ${\langle u_1, v \rangle - \langle u_2, v \rangle = 0,}$ that is, ${\langle u_1 - u_2, v \rangle = 0,}$ for every ${v \in H.}$ Choosing ${v = u_1 - u_2}$ gives ${\|u_1 - u_2\|^2 = 0,}$ hence ${u_1 = u_2.}$ In detail, $\iota$ is therefore surjective, and it is an isometry by Remark 20.13, hence an isometric isomorphism by Remark 13.16 (ii). $\blacksquare$
+
+**Corollary 20.15.** Let $H$ be a Hilbert space. Then $H$ is reflexive, that is, the canonical map ${\tau \colon H \to H^{**}}$ of Definition 16.8 is an isometric isomorphism.
+
+**Proof (sketch).** By Theorem 20.14, ${\iota \colon H \to H^*}$ is an isometric isomorphism. The space $H^*$ is also a Hilbert space. Indeed, $H^*$ is a Banach space by Remark 15.13 (i), and its norm satisfies the parallelogram identity because $\iota$ is a linear isometry of $H$ onto ${H^*,}$ so that Lemma 20.5 applies. Hence Theorem 20.14, applied to ${H^*,}$ gives an isometric isomorphism ${\tilde{\iota} \colon H^* \to H^{**}.}$ Therefore ${H,}$ $H^*$ and $H^{**}$ are isometrically isomorphic, ${\tilde{\iota} \circ \iota \colon H \to H^{**}}$ is an isometric isomorphism, and it turns out that ${\tilde{\iota} \circ \iota = \tau.}$ $\blacksquare$
+
+**Corollary 20.16.** Let $H$ be a Hilbert space, let ${(x_m) \subset H}$ and let ${x \in H.}$\
+**(1)** We have ${x_m \to x \ \text{w-}H}$ if and only if ${\langle x_m, y \rangle \to \langle x, y \rangle}$ for every ${y \in H.}$\
+**(2)** If $(x_m)$ is bounded, then there exist a subsequence $(x_{m_j})$ and ${y \in H}$ such that ${x_{m_j} \to y \ \text{w-}H}$ as ${j \to \infty.}$\
+**(3)** If ${x_m \to x \ \text{w-}H}$ and ${\|x_m\| \to \|x\|,}$ then ${x_m \to x}$ strongly in ${H.}$
+
+**Proof (sketch).** Only (2) and (3) are proved. (2) By Corollary 20.15, $H$ is reflexive, so that the Banach–Alaoglu theorem, Theorem 17.11 (1), applies to the bounded sequence ${(x_m).}$ (3) For every ${m,}$
+
+$$
+\|x - x_m\|^2 = \|x\|^2 + \|x_m\|^2 - 2 \langle x_m, x \rangle,
+$$
+
+where ${\|x_m\|^2 \to \|x\|^2}$ and, by (1) with ${y = x,}$ ${\langle x_m, x \rangle \to \langle x, x \rangle = \|x\|^2.}$ Hence
+
+$$
+\lim_{m \to \infty} \|x - x_m\|^2 = 2 \|x\|^2 - 2 \|x\|^2 = 0. \tag*{$\blacksquare$}
+$$
+
+**Remark 20.17.** Let $H$ be a Hilbert space. By Theorem 20.14, $\iota$ is an isometric isomorphism of $H$ onto ${H^*,}$ and one can identify ${H = H^*,}$ meaning that an element of $H^*$ is the operation of taking the scalar product with an element of ${H.}$
+
+### Solving linear ordinary differential equations
+
+**Remark 20.18 (Solving linear ordinary differential equations, part 1).** Let ${a < b}$ be real numbers and let $f$ be a given function. We want to solve
+
+$$
+\begin{cases} -u'' = f & \text{on } (a, b), \\ u(a) = u(b) = 0. \end{cases} \tag{20.1}
+$$
+
+If $u$ is a solution of (20.1) that is twice continuously differentiable on ${(a, b),}$ then ${-u'' \varphi = f \varphi}$ for every ${\varphi \in C_c^\infty((a, b)),}$ and an integration by parts on ${(a, b),}$ where $\varphi$ vanishes near $a$ and ${b,}$ gives
+
+$$
+\int_a^b u' \varphi' \, d\lambda = \int_a^b f \varphi \, d\lambda \qquad \text{for every } \varphi \in C_c^\infty((a, b)). \tag{20.2}
+$$
+
+We define ${u \in W_0^{1,2}((a, b))}$ to be a *weak solution* of (20.1) if $u$ satisfies (20.2), where $u'$ is the weak derivative of ${u.}$ We show that, given ${f \in C([a, b]),}$ there exists a unique weak solution ${u \in W_0^{1,2}((a, b))}$ of (20.1).
+
+**Proof (sketch).** Let ${T \colon W_0^{1,2}((a, b)) \to \mathbb{R}}$ be given by
+
+$$
+T g := \int_a^b f g \, d\lambda \qquad \text{for every } g \in W_0^{1,2}((a, b)).
+$$
+
+Then ${T \in (W_0^{1,2}((a, b)))^*.}$ Indeed, $T$ is linear and, by the Hölder inequality, Proposition 10.12, and by Example 12.2 (ii), there exists ${C > 0}$ such that ${|T g| \le \|f\|_2 \, \|g\|_2 \le C \, \|f\|_2 \, \|g\|_{W_0^{1,2}}}$ for every ${g.}$ By the Riesz representation theorem, Theorem 20.14, in the Hilbert space $W_0^{1,2}((a, b))$ of Example 20.4, there exists a unique ${u \in W_0^{1,2}((a, b))}$ such that ${T g = \langle u, g \rangle_{W_0^{1,2}}}$ for every ${g \in W_0^{1,2}((a, b)),}$ that is,
+
+$$
+\int_a^b f g \, d\lambda = T g = \langle u, g \rangle_{W_0^{1,2}} = \int_a^b u' g' \, d\lambda \qquad \text{for every } g \in W_0^{1,2}((a, b)).
+$$
+
+In particular, taking ${g = \varphi \in C_c^\infty((a, b)) \subset W_0^{1,2}((a, b)),}$ we obtain (20.2) for every ${\varphi \in C_c^\infty((a, b)),}$ that is, $u$ is a weak solution of (20.1). $\blacksquare$
