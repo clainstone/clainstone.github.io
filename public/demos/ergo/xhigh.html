@@ -1,0 +1,1651 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#172235" />
+  <link rel="icon" href="data:," />
+  <title>Aetherfall — The Floating Sanctuary</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      background: #111a2a;
+    }
+
+    body { color: #fff; }
+
+    #scene, #scene canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    #vignette {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 2;
+      background:
+        radial-gradient(circle at 50% 44%, transparent 42%, rgba(4, 8, 18, .16) 76%, rgba(2, 5, 13, .42) 115%),
+        linear-gradient(to bottom, rgba(4, 8, 18, .08), transparent 24%, transparent 74%, rgba(4, 8, 18, .18));
+    }
+
+    .glass {
+      background: linear-gradient(145deg, rgba(21, 29, 45, .64), rgba(12, 18, 31, .43));
+      border: 1px solid rgba(255, 255, 255, .14);
+      box-shadow: 0 14px 42px rgba(0, 0, 0, .22), inset 0 1px 0 rgba(255, 255, 255, .07);
+      backdrop-filter: blur(18px) saturate(135%);
+      -webkit-backdrop-filter: blur(18px) saturate(135%);
+    }
+
+    #hud {
+      position: fixed;
+      z-index: 5;
+      top: 18px;
+      right: 18px;
+      width: 232px;
+      max-width: 240px;
+      padding: 15px;
+      border-radius: 17px;
+      user-select: none;
+    }
+
+    .eyebrow {
+      margin-bottom: 10px;
+      color: rgba(255, 255, 255, .52);
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: .19em;
+      text-transform: uppercase;
+    }
+
+    #presets {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
+      padding: 4px;
+      border-radius: 11px;
+      background: rgba(2, 7, 15, .24);
+      border: 1px solid rgba(255, 255, 255, .07);
+    }
+
+    #presets button {
+      appearance: none;
+      border: 0;
+      border-radius: 7px;
+      padding: 7px 2px;
+      background: transparent;
+      color: rgba(255, 255, 255, .55);
+      font: inherit;
+      font-size: 10px;
+      font-weight: 650;
+      cursor: pointer;
+      transition: color .25s, background .25s, box-shadow .25s;
+    }
+
+    #presets button:hover {
+      color: #fff;
+      background: rgba(255, 255, 255, .07);
+    }
+
+    #presets button.active {
+      color: #fff8e9;
+      background: rgba(255, 255, 255, .14);
+      box-shadow: 0 2px 9px rgba(0, 0, 0, .16), inset 0 1px 0 rgba(255, 255, 255, .1);
+    }
+
+    .control {
+      margin-top: 15px;
+    }
+
+    .control-label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+      color: rgba(255, 255, 255, .72);
+      font-size: 10px;
+      font-weight: 560;
+      letter-spacing: .02em;
+    }
+
+    #speedValue {
+      color: #ffd7a1;
+      font-variant-numeric: tabular-nums;
+    }
+
+    #speed {
+      width: 100%;
+      height: 3px;
+      margin: 5px 0;
+      appearance: none;
+      border-radius: 4px;
+      outline: none;
+      background: linear-gradient(90deg, rgba(255, 196, 126, .8), rgba(255, 255, 255, .17));
+      cursor: pointer;
+    }
+
+    #speed::-webkit-slider-thumb {
+      width: 13px;
+      height: 13px;
+      appearance: none;
+      border: 2px solid rgba(255, 255, 255, .85);
+      border-radius: 50%;
+      background: #eaa96f;
+      box-shadow: 0 1px 7px rgba(0, 0, 0, .35);
+    }
+
+    #speed::-moz-range-thumb {
+      width: 10px;
+      height: 10px;
+      border: 2px solid rgba(255, 255, 255, .85);
+      border-radius: 50%;
+      background: #eaa96f;
+    }
+
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-top: 14px;
+    }
+
+    .toggle-label {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: rgba(255, 255, 255, .72);
+      font-size: 10px;
+      cursor: pointer;
+    }
+
+    #rotate {
+      position: absolute;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .toggle {
+      position: relative;
+      width: 29px;
+      height: 16px;
+      flex: 0 0 auto;
+      border-radius: 20px;
+      background: rgba(255, 255, 255, .14);
+      border: 1px solid rgba(255, 255, 255, .1);
+      transition: background .25s;
+    }
+
+    .toggle::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, .8);
+      transition: transform .25s, background .25s;
+    }
+
+    #rotate:checked + .toggle {
+      background: rgba(222, 157, 94, .55);
+    }
+
+    #rotate:checked + .toggle::after {
+      transform: translateX(13px);
+      background: #ffe2ba;
+    }
+
+    #rotate:focus-visible + .toggle {
+      outline: 2px solid rgba(255, 220, 175, .8);
+      outline-offset: 2px;
+    }
+
+    #reset {
+      appearance: none;
+      border: 1px solid rgba(255, 255, 255, .12);
+      border-radius: 8px;
+      padding: 6px 9px;
+      color: rgba(255, 255, 255, .75);
+      background: rgba(255, 255, 255, .07);
+      font: inherit;
+      font-size: 9px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background .2s, color .2s;
+    }
+
+    #reset:hover {
+      color: white;
+      background: rgba(255, 255, 255, .14);
+    }
+
+    #brand {
+      position: fixed;
+      z-index: 4;
+      left: 25px;
+      bottom: 23px;
+      pointer-events: none;
+      text-shadow: 0 2px 18px rgba(0, 0, 0, .4);
+    }
+
+    #brand h1 {
+      margin: 0;
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: clamp(22px, 2.4vw, 35px);
+      font-weight: 400;
+      letter-spacing: .17em;
+      line-height: 1;
+    }
+
+    #brand p {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      margin: 9px 0 0;
+      color: rgba(255, 255, 255, .58);
+      font-size: 8px;
+      font-weight: 650;
+      letter-spacing: .25em;
+      text-transform: uppercase;
+    }
+
+    #brand p::before {
+      content: "";
+      width: 25px;
+      height: 1px;
+      background: rgba(255, 208, 153, .7);
+    }
+
+    #stats {
+      position: fixed;
+      z-index: 4;
+      right: 21px;
+      bottom: 17px;
+      color: rgba(255, 255, 255, .46);
+      font-size: 8px;
+      font-weight: 650;
+      letter-spacing: .15em;
+      text-transform: uppercase;
+      pointer-events: none;
+      font-variant-numeric: tabular-nums;
+    }
+
+    #loading {
+      position: fixed;
+      inset: 0;
+      z-index: 20;
+      display: grid;
+      place-items: center;
+      background: #101827;
+      transition: opacity .8s ease, visibility .8s;
+    }
+
+    #loading.hidden {
+      opacity: 0;
+      visibility: hidden;
+    }
+
+    #loading div {
+      text-align: center;
+      color: rgba(255, 255, 255, .75);
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 19px;
+      letter-spacing: .18em;
+    }
+
+    #loading small {
+      display: block;
+      margin-top: 13px;
+      color: rgba(255, 255, 255, .35);
+      font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+      font-size: 8px;
+      letter-spacing: .25em;
+      text-transform: uppercase;
+    }
+
+    @media (max-width: 600px) {
+      #hud { top: 10px; right: 10px; transform: scale(.9); transform-origin: top right; }
+      #brand { left: 16px; bottom: 17px; }
+      #brand p { font-size: 7px; }
+      #stats { right: 13px; bottom: 10px; font-size: 7px; }
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="scene"></div>
+  <div id="vignette"></div>
+
+  <section id="hud" class="glass" aria-label="Diorama controls">
+    <div class="eyebrow">Atmosphere</div>
+    <div id="presets">
+      <button type="button" data-preset="day">Day</button>
+      <button type="button" data-preset="golden" class="active">Golden</button>
+      <button type="button" data-preset="night">Night</button>
+    </div>
+
+    <div class="control">
+      <label class="control-label" for="speed">
+        <span>Animation speed</span>
+        <span id="speedValue">1.0×</span>
+      </label>
+      <input id="speed" type="range" min="0" max="2.5" step="0.1" value="1" />
+    </div>
+
+    <div class="row">
+      <label class="toggle-label">
+        <input id="rotate" type="checkbox" />
+        <span class="toggle"></span>
+        <span>Auto-rotate</span>
+      </label>
+      <button id="reset" type="button">Reset view</button>
+    </div>
+  </section>
+
+  <div id="brand">
+    <h1>AETHERFALL</h1>
+    <p>The floating sanctuary</p>
+  </div>
+  <div id="stats">Building world…</div>
+
+  <div id="loading">
+    <div>AETHERFALL<small>Awakening the sanctuary</small></div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+    import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+    import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+    import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+    // -------------------------------------------------------------------------
+    // Deterministic utilities and world constants
+    // -------------------------------------------------------------------------
+
+    const TAU = Math.PI * 2;
+    const GRID_W = 56;
+    const GRID_D = 56;
+    const GRID_H = 44;
+    const WATER_Y = 14;
+    const WATER_SURFACE = 15;
+
+    function mulberry32(seed) {
+      return function random() {
+        let t = seed += 0x6D2B79F5;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    const random = mulberry32(0xAE74E2);
+    const colorRandom = mulberry32(0x51A7F1);
+    const range = (min, max) => min + (max - min) * random();
+    const clamp01 = value => Math.max(0, Math.min(1, value));
+    const smoothstep = (a, b, value) => {
+      const x = clamp01((value - a) / (b - a));
+      return x * x * (3 - 2 * x);
+    };
+
+    const worldX = x => x - GRID_W / 2 + 0.5;
+    const worldY = y => y + 0.5;
+    const worldZ = z => z - GRID_D / 2 + 0.5;
+
+    // -------------------------------------------------------------------------
+    // Renderer, scene, camera, and post-processing
+    // -------------------------------------------------------------------------
+
+    const container = document.getElementById('scene');
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: 'high-performance'
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.Fog(0x9b6c70, 92, 172);
+
+    const skyCanvas = document.createElement('canvas');
+    skyCanvas.width = 16;
+    skyCanvas.height = 512;
+    const skyContext = skyCanvas.getContext('2d');
+    const skyTexture = new THREE.CanvasTexture(skyCanvas);
+    skyTexture.colorSpace = THREE.SRGBColorSpace;
+    scene.background = skyTexture;
+
+    const cameraTarget = new THREE.Vector3(0, 8.2, 0);
+    const camera = new THREE.OrthographicCamera(-30, 30, 30, -30, 0.1, 300);
+    const isoDirection = new THREE.Vector3(
+      Math.cos(Math.PI / 4) * Math.cos(Math.atan(1 / Math.sqrt(2))),
+      Math.sin(Math.atan(1 / Math.sqrt(2))),
+      Math.sin(Math.PI / 4) * Math.cos(Math.atan(1 / Math.sqrt(2)))
+    ).normalize();
+    const defaultCameraPosition = cameraTarget.clone().addScaledVector(isoDirection, 105);
+    camera.position.copy(defaultCameraPosition);
+    camera.lookAt(cameraTarget);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.copy(cameraTarget);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.05;
+    controls.enablePan = false;
+    controls.minZoom = 0.5;
+    controls.maxZoom = 3.0;
+    controls.minPolarAngle = THREE.MathUtils.degToRad(15);
+    controls.maxPolarAngle = THREE.MathUtils.degToRad(75);
+    controls.autoRotateSpeed = 0.55;
+    controls.update();
+
+    const composer = new EffectComposer(renderer);
+    composer.addPass(new RenderPass(scene, camera));
+    const bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(window.innerWidth, window.innerHeight),
+      0.48,
+      0.55,
+      0.85
+    );
+    composer.addPass(bloomPass);
+    composer.addPass(new OutputPass());
+
+    function resizeCamera() {
+      const aspect = window.innerWidth / window.innerHeight;
+      // Preserve the entire 56×56 footprint on portrait screens as well.
+      const frustum = Math.max(62, 88 / Math.max(aspect, 0.3));
+      camera.left = -frustum * aspect / 2;
+      camera.right = frustum * aspect / 2;
+      camera.top = frustum / 2;
+      camera.bottom = -frustum / 2;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      composer.setSize(window.innerWidth, window.innerHeight);
+    }
+    resizeCamera();
+
+    // -------------------------------------------------------------------------
+    // Lighting rig
+    // -------------------------------------------------------------------------
+
+    const keyLight = new THREE.DirectionalLight(0xffd2a1, 3.0);
+    keyLight.position.set(-32, 48, 28);
+    keyLight.target.position.set(0, 7, 0);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(2048, 2048);
+    keyLight.shadow.camera.left = -37;
+    keyLight.shadow.camera.right = 37;
+    keyLight.shadow.camera.top = 37;
+    keyLight.shadow.camera.bottom = -37;
+    keyLight.shadow.camera.near = 3;
+    keyLight.shadow.camera.far = 115;
+    keyLight.shadow.bias = -0.0005;
+    keyLight.shadow.normalBias = 0.018;
+    keyLight.shadow.camera.updateProjectionMatrix();
+    scene.add(keyLight, keyLight.target);
+
+    // The key light and primary voxel geometry are static. Cache the expensive
+    // 2048² shadow pass once; animated accents remain shadow-neutral.
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = true;
+
+    const hemisphere = new THREE.HemisphereLight(0x9db4d2, 0x5a3835, 1.25);
+    scene.add(hemisphere);
+
+    const pointLights = [];
+    function addPointLight(position, color, intensity, distance, phase) {
+      const light = new THREE.PointLight(color, intensity, distance, 2);
+      light.position.copy(position);
+      light.userData.baseIntensity = intensity;
+      light.userData.phase = phase;
+      scene.add(light);
+      pointLights.push(light);
+      return light;
+    }
+
+    // -------------------------------------------------------------------------
+    // Voxel data and material library
+    // -------------------------------------------------------------------------
+
+    const voxels = new Map();
+    const heightMap = new Int16Array(GRID_W * GRID_D);
+    heightMap.fill(-1);
+    const columnIndex = (x, z) => x + GRID_W * z;
+    const voxelKey = (x, y, z) => x + GRID_W * (z + GRID_D * y);
+
+    function setVoxel(x, y, z, material) {
+      if (x < 0 || x >= GRID_W || z < 0 || z >= GRID_D || y < 0 || y >= GRID_H) return;
+      voxels.set(voxelKey(x, y, z), { x, y, z, material });
+    }
+
+    function getVoxel(x, y, z) {
+      return voxels.get(voxelKey(x, y, z));
+    }
+
+    function deleteVoxel(x, y, z) {
+      voxels.delete(voxelKey(x, y, z));
+    }
+
+    function fillVoxels(x1, x2, y1, y2, z1, z2, material) {
+      for (let x = x1; x <= x2; x++) {
+        for (let y = y1; y <= y2; y++) {
+          for (let z = z1; z <= z2; z++) setVoxel(x, y, z, material);
+        }
+      }
+    }
+
+    function voxelLine(a, b, material) {
+      const steps = Math.max(
+        Math.abs(b.x - a.x),
+        Math.abs(b.y - a.y),
+        Math.abs(b.z - a.z)
+      );
+      for (let i = 0; i <= steps; i++) {
+        const t = steps === 0 ? 0 : i / steps;
+        setVoxel(
+          Math.round(THREE.MathUtils.lerp(a.x, b.x, t)),
+          Math.round(THREE.MathUtils.lerp(a.y, b.y, t)),
+          Math.round(THREE.MathUtils.lerp(a.z, b.z, t)),
+          material
+        );
+      }
+    }
+
+    const materialDefs = {
+      grass:      { color: 0x719563, roughness: 1 },
+      moss:       { color: 0x537452, roughness: 1 },
+      earth:      { color: 0x715444, roughness: 1 },
+      rock:       { color: 0x696568, roughness: 1 },
+      deepRock:   { color: 0x403f4c, roughness: 1 },
+      sandstone:  { color: 0xa18467, roughness: 1 },
+      slate:      { color: 0x4f5d67, roughness: .96 },
+      limestone:  { color: 0x9b9684, roughness: 1 },
+      sand:       { color: 0xa89570, roughness: 1 },
+      stone:      { color: 0x9a9890, roughness: .94 },
+      stoneDark:  { color: 0x5e6267, roughness: .96 },
+      tile:       { color: 0xb0a58e, roughness: .9 },
+      wood:       { color: 0x4b3029, roughness: .94 },
+      redWood:    { color: 0x8c382e, roughness: .86 },
+      plaster:    { color: 0xe0cda9, roughness: .96 },
+      roof:       { color: 0x1d4a53, roughness: .72, metalness: .12 },
+      roofEdge:   { color: 0x102f3b, roughness: .7, metalness: .16 },
+      gold:       { color: 0xdca34c, roughness: .3, metalness: .72 },
+      water:      { color: 0x3c96aa, roughness: .2, metalness: .12, transparent: true, opacity: .78 },
+      window:     { color: 0xffb65c, roughness: .5, emissive: 0xff8a35, emissiveIntensity: 2.8 },
+      lantern:    { color: 0xffd38a, roughness: .4, emissive: 0xffa33c, emissiveIntensity: 4.2 },
+      aether:     { color: 0x79d9df, roughness: .25, metalness: .1, emissive: 0x36c6d5, emissiveIntensity: 3.6 },
+      vine:       { color: 0x426447, roughness: 1 },
+      grassBlade: { color: 0x8aa76a, roughness: 1 },
+      flowerGold: { color: 0xe7bc62, roughness: .9 },
+      flowerPink: { color: 0xdb91a5, roughness: .9 },
+      blossomA:   { color: 0xef9fb5, roughness: 1 },
+      blossomB:   { color: 0xf5bdca, roughness: 1 },
+      blossomC:   { color: 0xd97f9f, roughness: 1 },
+      leaf:       { color: 0x638467, roughness: 1 }
+    };
+
+    const materials = {};
+    const emissiveMaterials = [];
+    for (const [name, def] of Object.entries(materialDefs)) {
+      const material = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: def.roughness ?? .9,
+        metalness: def.metalness ?? 0,
+        transparent: def.transparent ?? false,
+        opacity: def.opacity ?? 1,
+        depthWrite: !(def.transparent ?? false),
+        emissive: def.emissive ?? 0x000000,
+        emissiveIntensity: def.emissiveIntensity ?? 0
+      });
+      material.userData.baseEmissive = def.emissiveIntensity ?? 0;
+      materials[name] = material;
+      if (def.emissive) emissiveMaterials.push(material);
+    }
+
+    // -------------------------------------------------------------------------
+    // Floating island terrain — a deep, stratified slice of a world
+    // -------------------------------------------------------------------------
+
+    function islandShape(x, z) {
+      const nx = (x - (GRID_W - 1) / 2) / (GRID_W / 2);
+      const nz = (z - (GRID_D - 1) / 2) / (GRID_D / 2);
+      const radius = Math.hypot(nx, nz);
+      const warp = 0.04 * Math.sin(x * .53) * Math.sin(z * .41)
+        + 0.025 * Math.sin((x + z) * .27);
+      return radius + warp;
+    }
+
+    function terrainTop(x, z, radius) {
+      return Math.floor(
+        15 + 1.8 * (1 - radius)
+        + .55 * Math.sin(x * .37)
+        + .45 * Math.cos(z * .31)
+        + .35 * Math.sin((x + z) * .19)
+      );
+    }
+
+    function terrainBottom(radius) {
+      return Math.floor(2 + 12 * Math.pow(Math.min(radius, 1), 1.65));
+    }
+
+    for (let x = 0; x < GRID_W; x++) {
+      for (let z = 0; z < GRID_D; z++) {
+        const radius = islandShape(x, z);
+        if (radius >= 1.015) continue;
+
+        const top = terrainTop(x, z, radius);
+        const bottom = terrainBottom(radius);
+        heightMap[columnIndex(x, z)] = top;
+
+        for (let y = bottom; y <= top; y++) {
+          let material;
+          if (y === top) {
+            material = radius > .87 && random() < .38 ? 'moss' : 'grass';
+          } else if (y >= top - 2) {
+            material = 'earth';
+          } else if (y < 4) {
+            material = 'deepRock';
+          } else if (y === 5 && radius < .88) {
+            material = 'sandstone';
+          } else if (y === 9 && radius < .69) {
+            material = 'slate';
+          } else {
+            const sample = random();
+            material = sample < .16 ? 'limestone' : sample > .86 ? 'deepRock' : 'rock';
+          }
+          setVoxel(x, y, z, material);
+        }
+      }
+    }
+
+    // A pond, a winding stream, and the lip of the great waterfall.
+    const waterColumns = new Set();
+    for (let x = 28; x <= 49; x++) {
+      for (let z = 27; z <= 44; z++) {
+        const pond = ((x - 39) / 9) ** 2 + ((z - 35) / 6.3) ** 2 < 1;
+        const streamCenter = 34 + (z - 27) * .28;
+        const stream = Math.abs(x - streamCenter) < 1.65 && z >= 29;
+        if (pond || stream) waterColumns.add(columnIndex(x, z));
+      }
+    }
+    for (let z = 44; z <= 53; z++) {
+      const center = 34 + (z - 27) * .28;
+      for (let x = Math.floor(center - 2); x <= Math.ceil(center + 2); x++) {
+        waterColumns.add(columnIndex(x, z));
+      }
+    }
+
+    const waterCells = [];
+    for (const index of waterColumns) {
+      const x = index % GRID_W;
+      const z = Math.floor(index / GRID_W);
+      if (heightMap[index] < 0) continue;
+      for (let y = 12; y <= 20; y++) deleteVoxel(x, y, z);
+      setVoxel(x, 12, z, 'rock');
+      setVoxel(x, 13, z, 'sand');
+      setVoxel(x, WATER_Y, z, 'water');
+      heightMap[index] = WATER_Y;
+      waterCells.push({ x, z });
+    }
+
+    function flattenRect(x1, x2, z1, z2, level, material = 'stone') {
+      for (let x = x1; x <= x2; x++) {
+        for (let z = z1; z <= z2; z++) {
+          const index = columnIndex(x, z);
+          const ground = heightMap[index];
+          if (ground < 0) continue;
+          for (let y = ground + 1; y < GRID_H; y++) deleteVoxel(x, y, z);
+          for (let y = Math.min(ground, level - 1); y <= level; y++) {
+            setVoxel(x, y, z, y === level ? material : 'stoneDark');
+          }
+          heightMap[index] = level;
+        }
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // The two-tiered sanctuary
+    // -------------------------------------------------------------------------
+
+    flattenRect(21, 35, 15, 31, 17, 'tile');
+    for (let x = 21; x <= 35; x++) {
+      for (let z = 15; z <= 31; z++) {
+        if (x === 21 || x === 35 || z === 15 || z === 31) setVoxel(x, 17, z, 'stoneDark');
+      }
+    }
+
+    // Broad ceremonial stairs.
+    for (let step = 0; step < 5; step++) {
+      const z = 32 + step;
+      const y = step < 2 ? 16 : 15;
+      fillVoxels(26, 30, y, y, z, z, step === 4 ? 'stoneDark' : 'stone');
+      for (let x = 26; x <= 30; x++) {
+        const index = columnIndex(x, z);
+        if (heightMap[index] >= 0) heightMap[index] = Math.max(heightMap[index], y);
+      }
+    }
+
+    // First story: timber frame, warm plaster, paper windows, open doorway.
+    fillVoxels(23, 33, 18, 18, 18, 28, 'wood');
+    for (let y = 19; y <= 23; y++) {
+      for (let x = 23; x <= 33; x++) {
+        for (let z = 18; z <= 28; z++) {
+          if (x !== 23 && x !== 33 && z !== 18 && z !== 28) continue;
+          const corner = (x === 23 || x === 33) && (z === 18 || z === 28);
+          const frame = corner || y === 23 || ((x + z) % 4 === 0 && y < 23);
+          setVoxel(x, y, z, frame ? 'redWood' : 'plaster');
+        }
+      }
+    }
+
+    for (const z of [18, 28]) {
+      for (const x of [24, 25, 26, 30, 31, 32]) {
+        setVoxel(x, 20, z, 'window');
+        setVoxel(x, 21, z, 'window');
+      }
+    }
+    for (const x of [23, 33]) {
+      for (const z of [20, 21, 22, 24, 25, 26]) {
+        setVoxel(x, 20, z, 'window');
+        setVoxel(x, 21, z, 'window');
+      }
+    }
+    fillVoxels(27, 29, 19, 22, 28, 28, 'wood');
+    setVoxel(28, 20, 28, 'lantern');
+    setVoxel(28, 21, 28, 'window');
+    setVoxel(29, 19, 29, 'gold');
+
+    // Deep eaves and a broad, gently stepped hip roof.
+    fillVoxels(20, 36, 23, 23, 15, 31, 'wood');
+    fillVoxels(18, 38, 24, 24, 13, 33, 'roofEdge');
+    fillVoxels(19, 37, 24, 24, 14, 32, 'roof');
+    fillVoxels(20, 36, 25, 25, 15, 31, 'roof');
+    fillVoxels(23, 33, 26, 26, 18, 28, 'roof');
+
+    const lowerCorners = [[18, 13], [38, 13], [18, 33], [38, 33]];
+    for (const [x, z] of lowerCorners) {
+      setVoxel(x, 25, z, 'roofEdge');
+      setVoxel(x, 26, z, 'roof');
+      setVoxel(x, 27, z, 'gold');
+    }
+    for (let x = 21; x <= 35; x++) {
+      if (x % 3 === 0) setVoxel(x, 25, 14, 'gold');
+    }
+
+    // Second story.
+    fillVoxels(25, 31, 27, 27, 20, 26, 'wood');
+    for (let y = 28; y <= 30; y++) {
+      for (let x = 25; x <= 31; x++) {
+        for (let z = 20; z <= 26; z++) {
+          if (x !== 25 && x !== 31 && z !== 20 && z !== 26) continue;
+          const frame = (x === 25 || x === 31) && (z === 20 || z === 26);
+          setVoxel(x, y, z, frame || y === 30 ? 'redWood' : 'plaster');
+        }
+      }
+    }
+    for (const x of [27, 28, 29]) {
+      setVoxel(x, 28, 26, 'window');
+      setVoxel(x, 29, 26, 'window');
+      setVoxel(x, 28, 20, 'window');
+      setVoxel(x, 29, 20, 'window');
+    }
+
+    fillVoxels(21, 35, 31, 31, 16, 30, 'roofEdge');
+    fillVoxels(22, 34, 31, 31, 17, 29, 'roof');
+    fillVoxels(23, 33, 32, 32, 18, 28, 'roof');
+    fillVoxels(26, 30, 33, 33, 21, 25, 'roofEdge');
+    for (const [x, z] of [[21, 16], [35, 16], [21, 30], [35, 30]]) {
+      setVoxel(x, 32, z, 'roof');
+      setVoxel(x, 33, z, 'gold');
+    }
+
+    // Soroban-like finial and a tiny levitating aether jewel.
+    for (let y = 34; y <= 38; y++) setVoxel(28, y, 23, 'gold');
+    for (const y of [35, 37]) {
+      setVoxel(27, y, 23, 'gold');
+      setVoxel(29, y, 23, 'gold');
+    }
+    setVoxel(28, 39, 23, 'aether');
+    setVoxel(28, 41, 23, 'aether');
+
+    // Lanterns beneath the eaves.
+    for (const x of [22, 34]) {
+      setVoxel(x, 22, 30, 'gold');
+      setVoxel(x, 21, 30, 'lantern');
+      setVoxel(x, 20, 30, 'gold');
+    }
+
+    addPointLight(new THREE.Vector3(0, 22, worldZ(23)), 0xffa64d, 90, 27, .4);
+
+    // -------------------------------------------------------------------------
+    // Torii gate, processional stones, lanterns, and arched bridge
+    // -------------------------------------------------------------------------
+
+    for (const x of [24, 32]) {
+      const ground = Math.max(14, heightMap[columnIndex(x, 44)]);
+      fillVoxels(x - 1, x + 1, ground, ground, 43, 45, 'stoneDark');
+      fillVoxels(x, x, ground + 1, 23, 44, 44, 'redWood');
+      setVoxel(x, 23, 44, 'gold');
+      setVoxel(x, 21, 45, 'lantern');
+      setVoxel(x, 22, 45, 'gold');
+    }
+    fillVoxels(22, 34, 22, 22, 44, 44, 'redWood');
+    fillVoxels(21, 35, 24, 24, 44, 44, 'roofEdge');
+    fillVoxels(22, 34, 24, 24, 43, 43, 'roof');
+    setVoxel(21, 25, 44, 'roofEdge');
+    setVoxel(35, 25, 44, 'roofEdge');
+    setVoxel(28, 23, 44, 'gold');
+    setVoxel(28, 24, 43, 'gold');
+
+    addPointLight(new THREE.Vector3(worldX(24), 21, worldZ(45)), 0xff9a4c, 46, 18, 1.7);
+    addPointLight(new THREE.Vector3(worldX(32), 21, worldZ(45)), 0xff9a4c, 46, 18, 3.1);
+
+    for (let z = 35; z <= 43; z++) {
+      const x = 28 + Math.round(Math.sin(z * .72) * .55);
+      const ground = heightMap[columnIndex(x, z)];
+      if (ground < 0 || getVoxel(x, ground, z)?.material === 'water') continue;
+      const y = ground > 16 ? ground : 16;
+      setVoxel(x, y, z, (z & 1) ? 'stone' : 'tile');
+      if (z % 3 === 0) setVoxel(x + 1, y, z, 'stoneDark');
+    }
+
+    function createStoneLantern(x, z) {
+      const ground = heightMap[columnIndex(x, z)];
+      if (ground < 0) return;
+      fillVoxels(x - 1, x + 1, ground + 1, ground + 1, z - 1, z + 1, 'stoneDark');
+      setVoxel(x, ground + 2, z, 'stone');
+      setVoxel(x, ground + 3, z, 'stoneDark');
+      setVoxel(x, ground + 4, z, 'lantern');
+      fillVoxels(x - 1, x + 1, ground + 5, ground + 5, z - 1, z + 1, 'stoneDark');
+      setVoxel(x, ground + 6, z, 'stone');
+    }
+
+    createStoneLantern(21, 39);
+    createStoneLantern(35, 39);
+    createStoneLantern(45, 31);
+    createStoneLantern(18, 29);
+
+    const bridgeArch = [0, 0, 1, 1, 2, 2, 2, 1, 1, 0, 0];
+    for (let i = 0; i < bridgeArch.length; i++) {
+      const x = 31 + i;
+      const y = 16 + bridgeArch[i];
+      fillVoxels(x, x, y, y, 32, 34, i % 2 ? 'redWood' : 'wood');
+      if (i % 2 === 0) {
+        for (const z of [32, 34]) {
+          setVoxel(x, y + 1, z, 'redWood');
+          setVoxel(x, y + 2, z, 'redWood');
+          setVoxel(x, y + 3, z, 'gold');
+        }
+      }
+      setVoxel(x, y + 2, 32, 'redWood');
+      setVoxel(x, y + 2, 34, 'redWood');
+    }
+    for (const z of [32, 34]) {
+      setVoxel(36, 21, z, 'lantern');
+      setVoxel(36, 22, z, 'gold');
+    }
+    addPointLight(new THREE.Vector3(worldX(36), 21, worldZ(33)), 0xffb064, 38, 16, 4.4);
+
+    // Cyan crystals embedded in the deepest stratum.
+    for (const [x, y, z] of [
+      [27, 1, 27], [28, 1, 27], [28, 2, 27], [29, 1, 28],
+      [26, 2, 28], [30, 2, 26], [28, 0, 28], [29, 3, 27]
+    ]) {
+      if (y < GRID_H) setVoxel(x, y, z, random() < .65 ? 'aether' : 'deepRock');
+    }
+
+    // -------------------------------------------------------------------------
+    // Cherry trees: static trunks, independently swaying instanced canopies
+    // -------------------------------------------------------------------------
+
+    const foliageSystems = [];
+    const treePositions = [[14, 19], [44, 18], [13, 35], [47, 39], [18, 46]];
+
+    function createTree(x, z, treeIndex) {
+      const ground = heightMap[columnIndex(x, z)];
+      if (ground < 0 || getVoxel(x, ground, z)?.material === 'water') return;
+      const trunkHeight = 6 + (treeIndex % 2);
+      for (let y = 1; y <= trunkHeight; y++) {
+        setVoxel(x, ground + y, z, 'wood');
+        if (y < 3 && treeIndex % 2 === 0) setVoxel(x + 1, ground + y, z, 'wood');
+      }
+      const crownY = ground + trunkHeight;
+      const branches = [
+        [{ x, y: crownY - 1, z }, { x: x - 2, y: crownY + 1, z: z - 1, material: 'wood' }],
+        [{ x, y: crownY - 1, z }, { x: x + 2, y: crownY + 1, z: z + 1, material: 'wood' }],
+        [{ x, y: crownY, z }, { x: x + 1, y: crownY + 2, z: z - 2, material: 'wood' }]
+      ];
+      for (const branch of branches) voxelLine(branch[0], branch[1], 'wood');
+
+      const local = { blossomA: [], blossomB: [], blossomC: [], leaf: [] };
+      for (let lx = -4; lx <= 4; lx++) {
+        for (let ly = -2; ly <= 3; ly++) {
+          for (let lz = -4; lz <= 4; lz++) {
+            const distance = (lx * lx) / 17 + (ly * ly) / 10 + (lz * lz) / 17;
+            const edgeNoise = .18 * Math.sin(lx * 4.1 + lz * 2.7 + treeIndex);
+            if (distance > 1 + edgeNoise) continue;
+            const pick = random();
+            const material = pick < .43 ? 'blossomA' : pick < .76 ? 'blossomB' : pick < .92 ? 'blossomC' : 'leaf';
+            local[material].push({ x: lx, y: ly + 1, z: lz });
+          }
+        }
+      }
+
+      const group = new THREE.Group();
+      group.position.set(worldX(x), worldY(crownY), worldZ(z));
+      group.userData.phase = treeIndex * 1.37;
+      const matrix = new THREE.Matrix4();
+      for (const [materialName, positions] of Object.entries(local)) {
+        if (!positions.length) continue;
+        const mesh = new THREE.InstancedMesh(boxGeometry, materials[materialName], positions.length);
+        positions.forEach((p, i) => {
+          matrix.makeTranslation(p.x, p.y, p.z);
+          mesh.setMatrixAt(i, matrix);
+          setInstanceColor(mesh, i, materialName);
+        });
+        mesh.instanceMatrix.needsUpdate = true;
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        mesh.computeBoundingSphere();
+        group.add(mesh);
+      }
+      scene.add(group);
+      foliageSystems.push(group);
+    }
+
+    // Small grasses and flowers are placed before static batching.
+    for (let i = 0; i < 300; i++) {
+      const x = Math.floor(range(2, GRID_W - 2));
+      const z = Math.floor(range(2, GRID_D - 2));
+      const ground = heightMap[columnIndex(x, z)];
+      if (ground < 0 || getVoxel(x, ground, z)?.material === 'water') continue;
+      if (getVoxel(x, ground + 1, z)) continue;
+      const topMaterial = getVoxel(x, ground, z)?.material;
+      if (topMaterial !== 'grass' && topMaterial !== 'moss') continue;
+      const pick = random();
+      setVoxel(x, ground + 1, z, pick < .7 ? 'grassBlade' : pick < .86 ? 'flowerGold' : 'flowerPink');
+    }
+
+    // Hanging vines soften the otherwise crisp geological cross-section.
+    for (let i = 0; i < 85; i++) {
+      const x = Math.floor(range(2, GRID_W - 2));
+      const z = Math.floor(range(2, GRID_D - 2));
+      const ground = heightMap[columnIndex(x, z)];
+      if (ground < 0) continue;
+      const edge = heightMap[columnIndex(x + 1, z)] < 0
+        || heightMap[columnIndex(x, z + 1)] < 0;
+      if (!edge || random() < .45) continue;
+      const length = Math.floor(range(2, 7));
+      for (let j = 1; j <= length; j++) {
+        if (!getVoxel(x, ground - j, z) && random() < .55) setVoxel(x, ground - j, z, 'vine');
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // Static instanced batching
+    // -------------------------------------------------------------------------
+
+    const boxGeometry = new THREE.BoxGeometry(1, 1, 1);
+    const dummy = new THREE.Object3D();
+    const instanceColor = new THREE.Color();
+
+    function setInstanceColor(mesh, index, materialName) {
+      const base = new THREE.Color(materialDefs[materialName].color);
+      base.offsetHSL(
+        (colorRandom() - .5) * .012,
+        (colorRandom() - .5) * .035,
+        (colorRandom() - .5) * .068
+      );
+      mesh.setColorAt(index, base);
+      return base;
+    }
+
+    // Add the trunks before static batching; the separate crowns are built here too.
+treePositions.forEach(([x, z], index) => createTree(x, z, index));
+
+const groups = new Map();
+    for (const voxel of voxels.values()) {
+      if (!groups.has(voxel.material)) groups.set(voxel.material, []);
+      groups.get(voxel.material).push(voxel);
+    }
+
+    let staticVoxelCount = 0;
+    for (const [materialName, entries] of groups) {
+      const mesh = new THREE.InstancedMesh(boxGeometry, materials[materialName], entries.length);
+      const matrix = new THREE.Matrix4();
+      entries.forEach((voxel, index) => {
+        matrix.makeTranslation(worldX(voxel.x), worldY(voxel.y), worldZ(voxel.z));
+        mesh.setMatrixAt(index, matrix);
+        setInstanceColor(mesh, index, materialName);
+      });
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      const transparent = materialDefs[materialName].transparent;
+      const emissive = materialDefs[materialName].emissive;
+      mesh.castShadow = !transparent && !emissive;
+      mesh.receiveShadow = !transparent;
+      mesh.computeBoundingSphere();
+      scene.add(mesh);
+      staticVoxelCount += entries.length;
+    }
+
+    // -------------------------------------------------------------------------
+    // Dynamic systems: waterfall, clouds, ripples, koi, debris, cloth, particles
+    // -------------------------------------------------------------------------
+
+    function createDynamicMesh(count, material) {
+      const mesh = new THREE.InstancedMesh(boxGeometry, material, count);
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.frustumCulled = false;
+      scene.add(mesh);
+      return mesh;
+    }
+
+    function setDummy(x, y, z, sx, sy, sz, rotationY = 0) {
+      dummy.position.set(x, y, z);
+      dummy.rotation.set(0, rotationY, 0);
+      dummy.scale.set(sx, sy, sz);
+      dummy.updateMatrix();
+    }
+
+    // 560 individually advected water voxels form the falling ribbon.
+    const waterfallCount = 560;
+    const waterfallMaterial = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: .18,
+      metalness: .08,
+      transparent: true,
+      opacity: .74,
+      depthWrite: false,
+      emissive: 0x123d4b,
+      emissiveIntensity: .55
+    });
+    const waterfall = createDynamicMesh(waterfallCount, waterfallMaterial);
+    const waterfallData = [];
+    for (let i = 0; i < waterfallCount; i++) {
+      waterfallData.push({
+        x: range(12.15, 15.85),
+        z: range(23.9, 25.1),
+        phase: random(),
+        speed: range(.105, .19),
+        drift: range(-1, 1),
+        width: range(.1, .29),
+        length: range(.45, 1.35)
+      });
+      waterfall.setColorAt(i, instanceColor.set(random() < .25 ? 0x8cd9dc : 0x48aebe));
+    }
+    waterfall.instanceColor.needsUpdate = true;
+
+    addPointLight(new THREE.Vector3(14, 12.5, 24.5), 0x62d6df, 56, 21, 2.2);
+    addPointLight(new THREE.Vector3(14, 1.2, 27), 0x62d6df, 40, 18, 5.2);
+
+    // Seven soft voxel clouds, 266 cubes in total.
+    const cloudDefinitions = [
+      { x: -22, y: 6, z: -15, drift: 10, speed: .055, phase: 0.0, scale: 1.15 },
+      { x: 20, y: 4, z: -21, drift: 12, speed: .043, phase: 1.8, scale: 1.35 },
+      { x: -28, y: 13, z: 3, drift: 8, speed: .037, phase: 3.4, scale: .9 },
+      { x: 27, y: 9, z: 12, drift: 11, speed: .047, phase: 4.7, scale: .8 },
+      { x: -9, y: 24, z: -27, drift: 13, speed: .031, phase: 2.3, scale: 1.1 },
+      { x: 4, y: 2, z: 26, drift: 9, speed: .052, phase: 5.4, scale: .75 },
+      { x: 31, y: 20, z: -7, drift: 10, speed: .028, phase: .7, scale: .7 }
+    ];
+    const cloudCount = cloudDefinitions.length * 38;
+    const cloudMaterial = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 1,
+      transparent: true,
+      opacity: .43,
+      depthWrite: false
+    });
+    const clouds = createDynamicMesh(cloudCount, cloudMaterial);
+    const cloudData = [];
+    cloudDefinitions.forEach((cloud, cloudIndex) => {
+      for (let j = 0; j < 38; j++) {
+        const angle = range(0, TAU);
+        const radius = Math.sqrt(random());
+        cloudData.push({
+          cloud,
+          cloudIndex,
+          lx: Math.cos(angle) * radius * range(2.5, 6.5),
+          ly: range(-1.2, 1.4),
+          lz: Math.sin(angle) * radius * range(1.4, 3.3),
+          scale: range(.65, 1.65) * cloud.scale,
+          phase: range(0, TAU)
+        });
+      }
+    });
+    cloudData.forEach((_, i) => {
+      clouds.setColorAt(i, instanceColor.set(i % 4 ? 0xd8d9d3 : 0xaebdc5));
+    });
+    clouds.instanceColor.needsUpdate = true;
+
+    // Surface glints and propagating capillary-wave packets.
+    const rippleCount = 190;
+    const rippleMaterial = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: .38,
+      depthWrite: false
+    });
+    const ripples = createDynamicMesh(rippleCount, rippleMaterial);
+    const rippleData = [];
+    for (let i = 0; i < rippleCount; i++) {
+      const cell = waterCells[Math.floor(random() * waterCells.length)];
+      rippleData.push({
+        x: worldX(cell.x) + range(-.35, .35),
+        z: worldZ(cell.z) + range(-.35, .35),
+        phase: random(),
+        speed: range(.07, .16),
+        width: range(.25, .85),
+        drift: range(.1, .55)
+      });
+      ripples.setColorAt(i, instanceColor.set(random() < .22 ? 0xffd7a0 : 0x9bd9d9));
+    }
+    ripples.instanceColor.needsUpdate = true;
+
+    // Fourteen tiny koi, each assembled from three articulated voxels.
+    const koiCount = 42;
+    const koiMaterial = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: .55,
+      emissive: 0x281308,
+      emissiveIntensity: .25
+    });
+    const koi = createDynamicMesh(koiCount, koiMaterial);
+    for (let i = 0; i < koiCount; i++) {
+      koi.setColorAt(i, instanceColor.set(i % 3 === 0 ? 0xf3e5c4 : i % 2 ? 0xe67d38 : 0xf2a344));
+    }
+    koi.instanceColor.needsUpdate = true;
+
+    // Small orbiting fragments make the island's levitation tangible.
+    const debrisCount = 72;
+    const debris = createDynamicMesh(debrisCount, materials.rock);
+    const debrisData = [];
+    for (let i = 0; i < debrisCount; i++) {
+      const cluster = i % 9;
+      debrisData.push({
+        angle: cluster / 9 * TAU + range(-.12, .12),
+        radius: range(29, 36),
+        y: range(1, 17),
+        speed: range(.008, .018),
+        localX: range(-1.2, 1.2),
+        localY: range(-.6, .6),
+        localZ: range(-1.2, 1.2),
+        scale: range(.18, .75),
+        scaleY: range(.65, 1.25),
+        scaleZ: range(.7, 1.2),
+        phase: range(0, TAU)
+      });
+      debris.setColorAt(i, instanceColor.set(i % 5 ? 0x625f65 : 0x8c7c6b));
+    }
+    debris.instanceColor.needsUpdate = true;
+
+    // Two woven banners ripple from the lower eaves.
+    const bannerCount = 60;
+    const bannerMaterial = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: .92,
+      side: THREE.DoubleSide
+    });
+    const banners = createDynamicMesh(bannerCount, bannerMaterial);
+    const bannerData = [];
+    for (let side = 0; side < 2; side++) {
+      for (let row = 0; row < 10; row++) {
+        for (let col = 0; col < 3; col++) {
+          bannerData.push({
+            x: worldX(side === 0 ? 22 : 34) + (col - 1) * .34,
+            y: 21.7 - row * .38,
+            z: worldZ(31) + .12,
+            row,
+            col,
+            phase: side * 2.1
+          });
+        }
+      }
+    }
+    bannerData.forEach((_, i) => {
+      banners.setColorAt(i, instanceColor.set(i % 11 === 0 ? 0xd8a34d : 0x9d332d));
+    });
+    banners.instanceColor.needsUpdate = true;
+
+    // Dedicated 320-mote atmospheric pool: fireflies, petals, and incense smoke.
+    const spiritCount = 180;
+    const spiritMaterial = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0xffc56b).multiplyScalar(1.8),
+      transparent: true,
+      opacity: .82,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending
+    });
+    const spirits = createDynamicMesh(spiritCount, spiritMaterial);
+    const spiritData = [];
+    for (let i = 0; i < spiritCount; i++) {
+      const angle = range(0, TAU);
+      const radius = range(5, 25);
+      spiritData.push({
+        x: Math.cos(angle) * radius,
+        y: range(3, 17),
+        z: Math.sin(angle) * radius,
+        phase: random(),
+        speed: range(.025, .065),
+        size: range(.045, .12),
+        drift: range(.6, 2.2)
+      });
+      spirits.setColorAt(i, instanceColor.set(random() < .25 ? 0x9eeff0 : 0xffd38a));
+    }
+    spirits.instanceColor.needsUpdate = true;
+
+    const moteCount = 140;
+    const moteMaterial = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: .62,
+      depthWrite: false
+    });
+    const motes = createDynamicMesh(moteCount, moteMaterial);
+    const moteData = [];
+    for (let i = 0; i < moteCount; i++) {
+      const smoke = i >= 90;
+      const tree = treePositions[i % treePositions.length];
+      moteData.push({
+        smoke,
+        x: smoke ? worldX(30) : worldX(tree[0]),
+        y: smoke ? 19 : worldY(heightMap[columnIndex(tree[0], tree[1])] + 7),
+        z: smoke ? worldZ(30) : worldZ(tree[1]),
+        phase: random(),
+        speed: smoke ? range(.025, .05) : range(.025, .055),
+        size: smoke ? range(.12, .28) : range(.07, .15),
+        drift: range(1, 3.5)
+      });
+      motes.setColorAt(i, instanceColor.set(smoke ? 0xadb3b5 : i % 2 ? 0xf3a9bd : 0xffd1d9));
+    }
+    motes.instanceColor.needsUpdate = true;
+
+    // -------------------------------------------------------------------------
+    // Atmosphere presets and smooth 0.8-second transitions
+    // -------------------------------------------------------------------------
+
+    const presets = {
+      day: {
+        top: '#65a9ca', bottom: '#ead8b7', fog: '#b8c8bd',
+        keyColor: '#fff3d8', keyIntensity: 3.35,
+        hemiSky: '#c5e2ee', hemiGround: '#718064', hemiIntensity: 1.75,
+        pointScale: .28, emissive: .7, exposure: 1.12, bloom: .36,
+        cloudOpacity: .5, spiritOpacity: .38
+      },
+      golden: {
+        top: '#293a55', bottom: '#dda071', fog: '#a47472',
+        keyColor: '#ffd2a1', keyIntensity: 3.0,
+        hemiSky: '#9db4d2', hemiGround: '#5a3835', hemiIntensity: 1.25,
+        pointScale: 1, emissive: 1.25, exposure: 1.08, bloom: .48,
+        cloudOpacity: .43, spiritOpacity: .82
+      },
+      night: {
+        top: '#030817', bottom: '#152b47', fog: '#14243a',
+        keyColor: '#8fb5ff', keyIntensity: 1.45,
+        hemiSky: '#344b78', hemiGround: '#171827', hemiIntensity: .68,
+        pointScale: 1.42, emissive: 2.0, exposure: .92, bloom: .58,
+        cloudOpacity: .24, spiritOpacity: 1
+      }
+    };
+
+    const colorKeys = ['top', 'bottom', 'fog', 'keyColor', 'hemiSky', 'hemiGround'];
+    const numberKeys = [
+      'keyIntensity', 'hemiIntensity', 'pointScale', 'emissive',
+      'exposure', 'bloom', 'cloudOpacity', 'spiritOpacity'
+    ];
+
+    function makeState(source) {
+      const state = {};
+      for (const key of colorKeys) state[key] = new THREE.Color(source[key]);
+      for (const key of numberKeys) state[key] = source[key];
+      return state;
+    }
+
+    function mixState(a, b, t) {
+      const state = {};
+      for (const key of colorKeys) state[key] = a[key].clone().lerp(b[key], t);
+      for (const key of numberKeys) state[key] = THREE.MathUtils.lerp(a[key], b[key], t);
+      return state;
+    }
+
+    function paintSky(top, bottom) {
+      const gradient = skyContext.createLinearGradient(0, 0, 0, 512);
+      gradient.addColorStop(0, `#${top.getHexString()}`);
+      gradient.addColorStop(.62, `#${top.clone().lerp(bottom, .42).getHexString()}`);
+      gradient.addColorStop(1, `#${bottom.getHexString()}`);
+      skyContext.fillStyle = gradient;
+      skyContext.fillRect(0, 0, 16, 512);
+      skyTexture.needsUpdate = true;
+    }
+
+    let activeState = makeState(presets.golden);
+    function applyState(state) {
+      activeState = state;
+      paintSky(state.top, state.bottom);
+      scene.fog.color.copy(state.fog);
+      keyLight.color.copy(state.keyColor);
+      keyLight.intensity = state.keyIntensity;
+      hemisphere.color.copy(state.hemiSky);
+      hemisphere.groundColor.copy(state.hemiGround);
+      hemisphere.intensity = state.hemiIntensity;
+      renderer.toneMappingExposure = state.exposure;
+      bloomPass.strength = state.bloom;
+      cloudMaterial.opacity = state.cloudOpacity;
+      spiritMaterial.opacity = state.spiritOpacity;
+      for (const material of emissiveMaterials) {
+        material.emissiveIntensity = material.userData.baseEmissive * state.emissive;
+      }
+    }
+    applyState(activeState);
+
+    let transition = null;
+    document.querySelectorAll('[data-preset]').forEach(button => {
+      button.addEventListener('click', () => {
+        const name = button.dataset.preset;
+        document.querySelectorAll('[data-preset]').forEach(item => {
+          item.classList.toggle('active', item === button);
+        });
+        transition = {
+          start: performance.now(),
+          from: makeState(activeState),
+          to: makeState(presets[name])
+        };
+      });
+    });
+
+    // -------------------------------------------------------------------------
+    // HUD, camera reset, resize, and deterministic animation clock
+    // -------------------------------------------------------------------------
+
+    let animationSpeed = 1;
+    const speedInput = document.getElementById('speed');
+    const speedValue = document.getElementById('speedValue');
+    speedInput.addEventListener('input', () => {
+      animationSpeed = Number(speedInput.value);
+      speedValue.textContent = `${animationSpeed.toFixed(1)}×`;
+    });
+
+    const rotateInput = document.getElementById('rotate');
+    rotateInput.addEventListener('change', () => {
+      controls.autoRotate = rotateInput.checked;
+    });
+
+    document.getElementById('reset').addEventListener('click', () => {
+      camera.position.copy(defaultCameraPosition);
+      camera.zoom = 1;
+      camera.updateProjectionMatrix();
+      controls.target.copy(cameraTarget);
+      controls.update();
+    });
+
+    window.addEventListener('resize', resizeCamera);
+
+    const statsElement = document.getElementById('stats');
+    const dynamicVoxelCount = waterfallCount + cloudCount + rippleCount + koiCount
+      + debrisCount + bannerCount + spiritCount + moteCount;
+    const foliageVoxelCount = foliageSystems.reduce(
+      (sum, group) => sum + group.children.reduce((inner, mesh) => inner + mesh.count, 0),
+      0
+    );
+    const totalVoxelCount = staticVoxelCount + dynamicVoxelCount + foliageVoxelCount;
+
+    const clock = new THREE.Clock();
+    let previousRawTime = 0;
+    let motionTime = 0;
+    let firstFrame = true;
+    let fpsFrames = 0;
+    let fpsStamp = performance.now();
+
+    function updateWaterfall(t) {
+      for (let i = 0; i < waterfallCount; i++) {
+        const drop = waterfallData[i];
+        const age = (drop.phase + t * drop.speed) % 1;
+        const envelope = smoothstep(0, .035, age) * (1 - smoothstep(.84, 1, age));
+        const x = drop.x + Math.sin(t * 1.4 + drop.phase * TAU + age * 8) * .075;
+        const y = 15.15 - age * 17.4;
+        const z = drop.z + age * age * 3.25 + drop.drift * age * .22;
+        setDummy(
+          x, y, z,
+          drop.width * envelope,
+          drop.length * (0.7 + age * .65) * envelope,
+          drop.width * .8 * envelope
+        );
+        waterfall.setMatrixAt(i, dummy.matrix);
+      }
+      waterfall.instanceMatrix.needsUpdate = true;
+    }
+
+    function updateClouds(t) {
+      for (let i = 0; i < cloudData.length; i++) {
+        const puff = cloudData[i];
+        const cloud = puff.cloud;
+        const cx = cloud.x + Math.sin(t * cloud.speed + cloud.phase) * cloud.drift;
+        const cy = cloud.y + Math.sin(t * .13 + cloud.phase) * .55;
+        const cz = cloud.z + Math.cos(t * cloud.speed * .73 + cloud.phase) * cloud.drift * .34;
+        const breathe = 1 + Math.sin(t * .22 + puff.phase) * .035;
+        setDummy(
+          cx + puff.lx, cy + puff.ly, cz + puff.lz,
+          puff.scale * breathe, puff.scale * .72 * breathe, puff.scale * breathe
+        );
+        clouds.setMatrixAt(i, dummy.matrix);
+      }
+      clouds.instanceMatrix.needsUpdate = true;
+    }
+
+    function updateRipples(t) {
+      for (let i = 0; i < rippleCount; i++) {
+        const ripple = rippleData[i];
+        const age = (ripple.phase + t * ripple.speed) % 1;
+        const envelope = Math.sin(age * Math.PI);
+        setDummy(
+          ripple.x + Math.sin(t * .3 + ripple.phase * TAU) * ripple.drift,
+          WATER_SURFACE + .035 + Math.sin(t * 2 + ripple.phase * TAU) * .025,
+          ripple.z + age * .45,
+          ripple.width * (.4 + age) * envelope,
+          .025,
+          (.06 + envelope * .12)
+        );
+        ripples.setMatrixAt(i, dummy.matrix);
+      }
+      ripples.instanceMatrix.needsUpdate = true;
+    }
+
+    function updateKoi(t) {
+      let index = 0;
+      for (let fish = 0; fish < 14; fish++) {
+        const direction = fish % 2 ? 1 : -1;
+        const baseAngle = fish * 2.399 + t * (.09 + (fish % 3) * .012) * direction;
+        const radiusX = 2.3 + (fish % 5) * 1.05;
+        const radiusZ = 1.5 + (fish % 4) * .7;
+        for (let segment = 0; segment < 3; segment++) {
+          const angle = baseAngle - segment * .075 * direction;
+          const x = worldX(39) + Math.cos(angle) * radiusX;
+          const z = worldZ(35) + Math.sin(angle) * radiusZ;
+          const vx = -Math.sin(angle) * radiusX * direction;
+          const vz = Math.cos(angle) * radiusZ * direction;
+          const heading = Math.atan2(-vz, vx);
+          const size = segment === 0 ? .52 : segment === 1 ? .4 : .25;
+          setDummy(x, 14.55 + Math.sin(t * 1.4 + fish) * .06, z, size, .16, .23, heading);
+          koi.setMatrixAt(index++, dummy.matrix);
+        }
+      }
+      koi.instanceMatrix.needsUpdate = true;
+    }
+
+    function updateDebris(t) {
+      for (let i = 0; i < debrisCount; i++) {
+        const rock = debrisData[i];
+        const angle = rock.angle + t * rock.speed;
+        const bob = Math.sin(t * .32 + rock.phase) * .65;
+        setDummy(
+          Math.cos(angle) * rock.radius + rock.localX,
+          rock.y + bob + rock.localY,
+          Math.sin(angle) * rock.radius + rock.localZ,
+          rock.scale,
+          rock.scale * rock.scaleY,
+          rock.scale * rock.scaleZ,
+          angle
+        );
+        debris.setMatrixAt(i, dummy.matrix);
+      }
+      debris.instanceMatrix.needsUpdate = true;
+    }
+
+    function updateBanners(t) {
+      for (let i = 0; i < bannerData.length; i++) {
+        const cloth = bannerData[i];
+        const flexibility = cloth.row / 9;
+        const wave = Math.sin(t * 1.8 + cloth.row * .55 + cloth.col * .42 + cloth.phase);
+        setDummy(
+          cloth.x + wave * .13 * flexibility,
+          cloth.y,
+          cloth.z + Math.cos(t * 1.35 + cloth.row * .42 + cloth.phase) * .09 * flexibility,
+          .33, .37, .09,
+          wave * .035
+        );
+        banners.setMatrixAt(i, dummy.matrix);
+      }
+      banners.instanceMatrix.needsUpdate = true;
+    }
+
+    function updateParticles(t) {
+      for (let i = 0; i < spiritCount; i++) {
+        const mote = spiritData[i];
+        const age = (mote.phase + t * mote.speed) % 1;
+        const envelope = smoothstep(0, .14, age) * (1 - smoothstep(.72, 1, age));
+        const flutter = t * .55 + mote.phase * TAU;
+        const size = mote.size * envelope * (0.82 + .18 * Math.sin(flutter * 2.3));
+        setDummy(
+          mote.x + Math.sin(flutter * .71) * mote.drift + Math.sin(flutter * .23) * 1.4,
+          mote.y + age * 5 + Math.sin(flutter * 1.17) * .45,
+          mote.z + Math.cos(flutter * .53) * mote.drift,
+          size, size, size,
+          flutter
+        );
+        spirits.setMatrixAt(i, dummy.matrix);
+      }
+      spirits.instanceMatrix.needsUpdate = true;
+
+      for (let i = 0; i < moteCount; i++) {
+        const mote = moteData[i];
+        const age = (mote.phase + t * mote.speed) % 1;
+        const envelope = smoothstep(0, .1, age) * (1 - smoothstep(.68, 1, age));
+        let x, y, z, sx, sy, sz;
+        if (mote.smoke) {
+          x = mote.x + Math.sin(age * 8 + mote.phase * TAU) * age * 1.4;
+          y = mote.y + age * 9;
+          z = mote.z + Math.cos(age * 6 + mote.phase * TAU) * age;
+          sx = sy = sz = mote.size * (.5 + age) * envelope;
+        } else {
+          x = mote.x + Math.sin(mote.phase * TAU + age * 7) * mote.drift * age;
+          y = mote.y + 3 - age * 13;
+          z = mote.z + Math.cos(mote.phase * TAU + age * 5) * mote.drift * age;
+          sx = mote.size * envelope;
+          sy = mote.size * .45 * envelope;
+          sz = mote.size * 1.4 * envelope;
+        }
+        setDummy(x, y, z, sx, sy, sz, age * 8 + mote.phase * TAU);
+        motes.setMatrixAt(i, dummy.matrix);
+      }
+      motes.instanceMatrix.needsUpdate = true;
+    }
+
+    function animate() {
+      requestAnimationFrame(animate);
+
+      const rawTime = clock.getElapsedTime();
+      const rawDelta = Math.min(Math.max(rawTime - previousRawTime, 0), .1);
+      previousRawTime = rawTime;
+      motionTime += rawDelta * animationSpeed;
+      const t = motionTime;
+
+      if (transition) {
+        const linear = clamp01((performance.now() - transition.start) / 800);
+        const eased = linear * linear * (3 - 2 * linear);
+        applyState(mixState(transition.from, transition.to, eased));
+        if (linear >= 1) transition = null;
+      }
+
+      updateWaterfall(t);
+      updateClouds(t);
+      updateRipples(t);
+      updateKoi(t);
+      updateDebris(t);
+      updateBanners(t);
+      updateParticles(t);
+
+      for (let i = 0; i < foliageSystems.length; i++) {
+        const group = foliageSystems[i];
+        const phase = group.userData.phase;
+        group.rotation.z = Math.sin(t * .72 + phase) * THREE.MathUtils.degToRad(1.15);
+        group.rotation.x = Math.cos(t * .57 + phase) * THREE.MathUtils.degToRad(.65);
+      }
+
+      for (const light of pointLights) {
+        const phase = light.userData.phase;
+        const modulation = 1
+          + Math.sin(t * 2.1 + phase) * .1
+          + Math.sin(t * 5.37 + phase * 1.7) * .03;
+        light.intensity = light.userData.baseIntensity * activeState.pointScale * modulation;
+      }
+
+      controls.update();
+      composer.render();
+
+      if (firstFrame) {
+        firstFrame = false;
+        document.getElementById('loading').classList.add('hidden');
+      }
+
+      fpsFrames++;
+      const now = performance.now();
+      if (now - fpsStamp > 500) {
+        const fps = Math.round(fpsFrames * 1000 / (now - fpsStamp));
+        statsElement.textContent = `${totalVoxelCount.toLocaleString()} voxels · ${fps} fps`;
+        fpsFrames = 0;
+        fpsStamp = now;
+      }
+    }
+
+    updateWaterfall(0);
+    updateClouds(0);
+    updateRipples(0);
+    updateKoi(0);
+    updateDebris(0);
+    updateBanners(0);
+    updateParticles(0);
+    animate();
+  </script>
+<script>addEventListener('load', () => { const b = document.querySelector('[data-preset="night"]'); if (b) b.click(); });</script>
+</body>
+</html>
