@@ -1,0 +1,1453 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lighthouse Cove</title>
+<link rel="icon" href="data:,">
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#121631;}
+  canvas{display:block;position:fixed;left:0;top:0;width:100vw;height:100vh;}
+  #ui{
+    position:fixed;left:0;bottom:0;pointer-events:none;z-index:10;
+    padding-left:1.25vw;padding-bottom:1.85vh;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  }
+  .lbl{
+    text-transform:uppercase;color:#d6c7a1;
+    font-size:clamp(9px,.573vw,11px);letter-spacing:.3em;margin:0 0 .74vh 0;line-height:1;
+  }
+  h1{
+    margin:0;font-family:Georgia,"Times New Roman","DejaVu Serif",serif;font-weight:700;
+    color:#fff;font-size:clamp(30px,3.542vw,68px);line-height:1;text-shadow:0 2px 14px rgba(0,0,0,.45);
+  }
+  .sub{margin:.93vh 0 0 0;color:#c9ccc4;font-size:clamp(10px,.729vw,14px);line-height:1.2;}
+  .row{display:flex;align-items:center;flex-wrap:wrap;margin-top:1.67vh;gap:.52vw;}
+  button{
+    pointer-events:auto;height:clamp(26px,2.083vw,40px);padding:0 clamp(12px,.938vw,18px);
+    border:none;border-radius:999px;background:rgba(20,26,36,.55);color:#e6ebf0;
+    font-family:inherit;font-size:clamp(10px,.677vw,13px);cursor:pointer;white-space:nowrap;
+    display:inline-flex;align-items:center;justify-content:center;transition:background .18s,border-color .18s;
+  }
+  button:hover{background:rgba(30,38,50,.6);}
+  button.on{background:rgba(210,145,90,.3);border:1px solid rgba(230,185,130,.7);}
+  .seg{
+    pointer-events:auto;display:inline-flex;align-items:center;gap:.26vw;
+    height:clamp(26px,2.083vw,40px);padding:0 clamp(12px,.938vw,18px);
+    border-radius:999px;background:rgba(20,26,36,.55);
+  }
+  .seg .cap{
+    text-transform:uppercase;font-size:clamp(9px,.573vw,11px);letter-spacing:.2em;color:#9aa3ad;margin-right:.3vw;
+  }
+  .seg .opt{
+    pointer-events:auto;border:1px solid transparent;border-radius:999px;background:transparent;
+    color:#e6ebf0;font-size:clamp(10px,.677vw,13px);font-family:inherit;cursor:pointer;
+    height:72%;padding:0 clamp(6px,.68vw,13px);display:inline-flex;align-items:center;justify-content:center;
+  }
+  .seg .opt.on{background:rgba(175,118,78,.5);border:1px solid #c08a60;}
+  .seg .opt:hover{background:rgba(175,118,78,.22);}
+  .seg .opt.on:hover{background:rgba(175,118,78,.5);}
+</style>
+<script type="importmap">{"imports":{"three":"./lib/three.module.js","three/addons/":"./lib/addons/"}}</script>
+</head>
+<body>
+<div id="ui">
+  <div class="lbl">Interactive 3D Voxel Diorama</div>
+  <h1>Lighthouse Cove</h1>
+  <p class="sub">A tiny island harbour built from micro-voxels.</p>
+  <div class="row">
+    <button id="btnOrbit" class="on">Auto-Orbit</button>
+    <button id="btnDay">Day / Night</button>
+    <div class="seg">
+      <span class="cap">Sea</span>
+      <button class="opt on" id="seaCalm">Calm</button>
+      <button class="opt" id="seaRough">Rough</button>
+    </div>
+  </div>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+/* ------------------------------------------------------------------ */
+/* constants                                                           */
+/* ------------------------------------------------------------------ */
+const TAU = Math.PI * 2, D2R = Math.PI / 180;
+const N = 72, HALF = 35.5, SLAB_BOT = -3;          // water slab spans y=-3..0
+const clamp = (v,a,b)=> v<a?a:(v>b?b:v);
+const lerp  = (a,b,t)=> a+(b-a)*t;
+const smoothstep=(a,b,x)=>{ const t=clamp((x-a)/(b-a),0,1); return t*t*(3-2*t); };
+
+function mulberry32(a){ return function(){ a|=0; a=a+0x6D2B79F5|0; let t=Math.imul(a^a>>>15,1|a);
+  t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; }; }
+const rnd = mulberry32(20240917);
+const rf = (a,b)=> a + (b-a)*rnd();
+const ri = (a,b)=> Math.floor(a + (b-a+1)*rnd());
+const pick = arr => arr[Math.min(arr.length-1, Math.floor(rnd()*arr.length))];
+
+/* noise */
+function hash2(i,j){ let n=(i*374761393 + j*668265263)|0; n=Math.imul(n^(n>>>13),1274126177);
+  return ((n^(n>>>16))>>>0)/4294967295; }
+function vnoise(x,y){
+  const xi=Math.floor(x), yi=Math.floor(y), xf=x-xi, yf=y-yi;
+  const u=xf*xf*(3-2*xf), v=yf*yf*(3-2*yf);
+  const a=hash2(xi,yi), b=hash2(xi+1,yi), c=hash2(xi,yi+1), d=hash2(xi+1,yi+1);
+  return a+(b-a)*u+(c-a)*v+(a-b-c+d)*u*v;
+}
+
+/* colour helpers ---------------------------------------------------- */
+const _c = new THREE.Color();
+function hexRGB(h){ _c.setStyle(h); return [_c.r,_c.g,_c.b]; }   // linear working space
+function mixc(a,b,t){ return [lerp(a[0],b[0],t),lerp(a[1],b[1],t),lerp(a[2],b[2],t)]; }
+function shade(c,m){ return [c[0]*m,c[1]*m,c[2]*m]; }
+
+const PAL = {
+  grass:'#4a492c', grassLite:'#66633a', bush:'#a29b4f',
+  red:'#d83a3a', orange:'#e8854f', pink:'#ecc0b0',
+  coral:'#dd5c38', rcoral:'#c6563a', rose:'#a82f42', palepink:'#d18884',
+  blossom:'#c98e83', darkgreen:'#3f5734', midgreen:'#4f6844',
+  trunk:'#5a3a28', sand:'#d58444', soil:'#7c4e47', rock:'#7d6a6a',
+  wood:'#704530', woodDark:'#3f2b1c', roofRed:'#a8322a', roofBrown:'#5a3a2a',
+  wall:'#e8d6c0', ochre:'#d9b07a', glassDark:'#2b3038', glow:'#fff0c8',
+  water:'#164a47', hullRed:'#b0392f', hullGreen:'#3f5734', hullCream:'#e8d6c0'
+};
+
+/* ------------------------------------------------------------------ */
+/* time of day                                                         */
+/* ------------------------------------------------------------------ */
+const params = new URLSearchParams(location.search);
+let tv = parseFloat(params.get('time')); if(!isFinite(tv)) tv = 0.5;
+tv = ((tv % 1) + 1) % 1;
+let dayFactor = 0.5 - 0.5*Math.cos(TAU*tv);          // 0 midnight .. 1 noon
+
+/* ---- voxel colour table: linear rgb at night (index 0) and day ------ */
+const KEYS = Object.keys(PAL);
+const KIDX = {}; KEYS.forEach((k,i)=>KIDX[k]=i);
+const GLOW_RGB = hexRGB(PAL.glow), GLASS_RGB = hexRGB(PAL.glassDark);
+KEYS.push('glass');                       // extra slot: dark glass / glowing lamp
+KIDX.glass = KEYS.length-1;
+const NC = [], DC = [];                   // night colour, day colour
+for(const k of KEYS){
+  if(k==='glass'){ NC.push(GLOW_RGB); DC.push(GLASS_RGB); continue; }
+  const c = hexRGB(PAL[k]); NC.push(c); DC.push(c);
+}
+/* ---- environment endpoints ----------------------------------------- */
+const ENVN = { sun:'#ffc9a0', hemSky:'#4b4f8f', hemGnd:'#2a2230', skyTop:'#171834',
+  skyBot:'#422e57', seaIn:'#474e4c', seaOut:'#836858', clLit:'#8a7072', clShd:'#6c585e' };
+const ENVD = { sun:'#ffd6a8', hemSky:'#9fa8c8', hemGnd:'#6b5a48', skyTop:'#121631',
+  skyBot:'#3a3766', seaIn:'#4a675b', seaOut:'#888a74', clLit:'#e8c4a8', clShd:'#b08a7c' };
+const E_N = {}, E_D = {};
+for(const k in ENVN){ E_N[k]=hexRGB(ENVN[k]); E_D[k]=hexRGB(ENVD[k]); }
+function envCol(k,d){ return mixc(E_N[k],E_D[k],d); }
+const tmpC3 = new THREE.Color();
+/* elevation of the key light above the horizon (rad) */
+const elNight = 20*D2R, elNoon = 35*D2R;
+
+/* ------------------------------------------------------------------ */
+/* renderer / scene                                                    */
+/* ------------------------------------------------------------------ */
+const renderer = new THREE.WebGLRenderer({ antialias:true });
+renderer.setPixelRatio(Math.min(devicePixelRatio||1, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.NoToneMapping;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.shadowMap.autoUpdate = false;                 // we drive it manually
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(58, innerWidth/innerHeight, 0.5, 2200);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.maxPolarAngle = 80*D2R;
+controls.minDistance = 0.6*N;
+controls.maxDistance = 2.5*N;
+controls.target.set(HALF, 2, HALF);
+/* default view: corner toward the viewer, elevation 20 deg, 1.15 tile widths out */
+{
+  const dist = N*1.18, el = 19*D2R, az = 45*D2R, hr = Math.cos(el)*dist;
+  camera.position.set(HALF+hr*Math.cos(az), 2+Math.sin(el)*dist, HALF+hr*Math.sin(az));
+}
+controls.update();
+
+/* lights: fixed set, only colour/intensity/position change ------------- */
+const sun = new THREE.DirectionalLight(0xffd6a8, 2.5);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024,1024);
+sun.shadow.radius = 3;
+sun.shadow.intensity = 0.85;
+sun.shadow.bias = -0.0008;
+sun.shadow.normalBias = 0.7;
+const sc = sun.shadow.camera;
+sc.left=-46; sc.right=46; sc.top=54; sc.bottom=-12; sc.near=1; sc.far=220;
+scene.add(sun);
+scene.add(sun.target);
+sun.target.position.set(HALF-4, 2, HALF-4);
+
+const hemi = new THREE.HemisphereLight(0x9fa8c8, 0x6b5a48, 1.1);
+scene.add(hemi);
+
+const spot = new THREE.SpotLight(0xfff0c8, 0.0, 240, 0.055, 0.6, 1.0);
+spot.castShadow = false;
+scene.add(spot);
+scene.add(spot.target);
+
+const LH = { x:18, z:18 };            // lighthouse site on the headland
+
+/* ------------------------------------------------------------------ */
+/* occupancy grid                                                      */
+/* ------------------------------------------------------------------ */
+const GX = N, GY = 44, GZ = N, OX = 0, OY = 0, OZ = 0;
+const NB4 = [[1,0],[-1,0],[0,1],[0,-1]];
+const occ = new Uint8Array(GX*GY*GZ);
+const KEY = new Uint8Array(GX*GY*GZ);
+const JITA = new Float32Array(GX*GY*GZ).fill(1);
+const idx = (i,j,k)=> (j*GZ + k)*GX + i;
+const inside = (i,j,k)=> i>=0&&j>=0&&k>=0&&i<GX&&j<GY&&k<GZ;
+function isSolid(i,j,k){
+  if(j<0) return false;
+  if(!inside(i,j,k)) return false;
+  return occ[idx(i,j,k)]===1;
+}
+/* paint one voxel with a palette key (+/- jitter) */
+function fillK(i,j,k,key,amt){
+  if(!inside(i,j,k)) return;
+  const o=idx(i,j,k);
+  occ[o]=1; KEY[o]=KIDX[key]; JITA[o]=1+(rnd()-0.5)*2*(amt===undefined?0.06:amt);
+}
+/* force-overwrite an existing voxel (doors, windows ...) */
+function setK(i,j,k,key){
+  if(!inside(i,j,k)) return;
+  const o=idx(i,j,k); occ[o]=1; KEY[o]=KIDX[key]; JITA[o]=1;
+}
+function heightAt(x,z){ return (x<0||z<0||x>=N||z>=N)?-1:TERR[z][x]; }
+
+/* ------------------------------------------------------------------ */
+/* terrain                                                             */
+/* ------------------------------------------------------------------ */
+const H = []; for(let x=0;x<N;x++) H.push(new Int16Array(N));
+
+/* --- the cove: a funnel of open water opening on the z=71 side ------ */
+const COVE = { ax:31, head:42, mouth:76 };
+function coveRadius(z){
+  const t = clamp((z-COVE.head)/(COVE.mouth-COVE.head), 0, 1);
+  return 5.5 + 9.5*Math.pow(t,0.62);
+}
+function coveField(x,z){                    // >0 inside the water
+  if(z < COVE.head-2 || z > N+4 || x < 8 || x > 58) return -99;
+  const cz = clamp(z, COVE.head, COVE.mouth);
+  const wob = (vnoise(x*0.13+11, z*0.13+5)-0.5)*3.2;
+  return coveRadius(z) + wob - Math.hypot(x-COVE.ax, z-cz);
+}
+
+/* --- base island profile -------------------------------------------- */
+for(let x=0;x<N;x++) for(let z=0;z<N;z++){
+  const nx=(x-HALF)/HALF, nz=(z-HALF)/HALF;
+  const ang=Math.atan2(nz,nx);
+  const R = 31.0 + 2.6*Math.sin(ang*2+0.7) + 1.8*Math.sin(ang*3-1.1)
+          + 1.3*Math.sin(ang*5+2.3) + 0.9*Math.sin(ang*7+0.4);
+  const rr = Math.hypot(nx,nz)/(R/HALF);
+  let h = 3.9 + 2.1*(1-rr*rr);                 // meadows 4 .. 6
+  /* headland with the lighthouse at (18,18) rising to 11 .. 12 */
+  const hd = Math.hypot(x-18, z-18);
+  h += 6.4*Math.exp(-(hd*hd)/(2*5.4*5.4));
+  /* meadow relief */
+  h += (vnoise(x*0.09, z*0.09)-0.5)*1.6 + (vnoise(x*0.21+7, z*0.21+3)-0.5)*0.8;
+  H[x][z] = h;
+}
+
+/* --- carve the cove --------------------------------------------------- */
+for(let x=0;x<N;x++) for(let z=0;z<N;z++){
+  const f = coveField(x,z);
+  let h = H[x][z];
+  if(f > 0) h = -1;
+  else if(f > -2.2 && h>0) h = Math.max(1, Math.round(h*smoothstep(-2.2,0,f)));
+  /* the tile is inset by one voxel on every side */
+  if(x===0||z===0||x===N-1||z===N-1) h = -1;
+  else if(h<=0) h = -1;
+  H[x][z]=h;
+}
+/* smooth the shoreline so it reads as curves rasterised to cubes */
+for(let p=0;p<3;p++){
+  const B = H.map(r=>Int16Array.from(r));
+  for(let x=1;x<N-1;x++) for(let z=1;z<N-1;z++){
+    const a=B[x][z];
+    if(a<0) continue;
+    let mn=a,mx=a,s=0,c=0;
+    for(const d of NB4){ const xx=x+d[0], zz=z+d[1];
+      if(xx<0||zz<0||xx>=N||zz>=N) continue;
+      const v=B[xx][zz]; if(v<mn)mn=v; if(v>mx)mx=v; s+=Math.max(v,0); c++; }
+    if(mx-mn<=2 && mx-mn>=1){ const nh=Math.round(s/c); if(nh>=1) H[x][z]=nh; }
+  }
+}
+/* force the mouth of the cove open all the way to the tile edge */
+for(let z=66;z<N;z++) for(let x=18;x<=44;x++) if(coveField(x,z)>-4) H[x][z]=-1;
+
+/* build the tile arrays ------------------------------------------------ */
+const TERR = [];        // TERR[z][x] = final land height (or -1)
+for(let z=0;z<N;z++){ const row=new Int16Array(N);
+  for(let x=0;x<N;x++){ row[x] = H[x][z]>0 ? H[x][z] : -1; } TERR.push(row); }
+
+/* flat pad for the lighthouse */
+const PAD = { cx:LH.x, cz:LH.z, h:null };
+(function(){
+  let best=0;
+  for(let x=LH.x-4;x<=LH.x+4;x++) for(let z=LH.z-4;z<=LH.z+4;z++)
+    if(TERR[z]&&TERR[z][x]>best) best=TERR[z][x];
+  PAD.h = Math.max(8, best-1);
+})();
+/* level the ground around the lighthouse down to the pad */
+(function(){
+  for(let x=LH.x-6;x<=LH.x+6;x++) for(let z=LH.z-6;z<=LH.z+6;z++){
+    if(x<0||z<0||x>=N||z>=N) continue;
+    const dd=Math.hypot(x-LH.x,z-LH.z); if(dd>6) continue;
+    if(TERR[z][x]<0) continue;
+    if(TERR[z][x]>PAD.h && dd<4.5) TERR[z][x]=PAD.h;
+  }
+})();
+
+/* --- village: cottages on terraces round the inner shore -------------- */
+const COTTAGES = [];
+const COTT_SPOTS = [
+  [20,53,6,5, 84], [26,45,6,5, 96], [38,45,5,6, 88], [45,52,6,5, 76],
+  [16,42,6,5, 58], [48,42,5,6, 62]
+];
+for(const s of COTT_SPOTS){
+  const [cx,cz,w,d,ang] = s;
+  const hw=Math.ceil(w/2)+1, hd=Math.ceil(d/2)+1;
+  let lvl=0,cnt=0;
+  for(let x=cx-hw;x<=cx+hw;x++) for(let z=cz-hd;z<=cz+hd;z++){
+    if(x<0||z<0||x>=N||z>=N) continue; cnt++; if(TERR[z][x]>0) lvl+=TERR[z][x];
+  }
+  lvl = cnt? clamp(Math.round(lvl/cnt),2,6) : 3;
+  for(let x=cx-hw;x<=cx+hw;x++) for(let z=cz-hd;z<=cz+hd;z++){
+    if(x<0||z<0||x>=N||z>=N) continue;
+    TERR[z][x] = (TERR[z][x]<0) ? -1 : lvl;
+  }
+  COTTAGES.push({cx,cz,w,d,lvl,ang});
+}
+
+/* ------------------------------------------------------------------ */
+/* terrain finishing: beaches, strata, rocks, terraces                  */
+/* ------------------------------------------------------------------ */
+/* --- terrain statistics (diagnostics) -------------------------------- */
+let terrStats = {landCells:0, hmin:99, hmax:-99, hsum:0};
+for(let z=0;z<N;z++) for(let x=0;x<N;x++){ const h=TERR[z][x];
+  if(h<0) continue; terrStats.landCells++; terrStats.hsum+=h;
+  if(h<terrStats.hmin) terrStats.hmin=h; if(h>terrStats.hmax) terrStats.hmax=h; }
+
+/* --- distance from open water --------------------------------------- */
+const DW = [];
+for(let z=0;z<N;z++){ const r=new Int16Array(N); for(let x=0;x<N;x++) r[x]=TERR[z][x]<0?0:99; DW.push(r); }
+for(let pass=0;pass<7;pass++){
+  const B = DW.map(r=>Int16Array.from(r));
+  for(let x=0;x<N;x++) for(let z=0;z<N;z++){
+    if(TERR[z][x]<0) continue;
+    let m=B[z][x];
+    for(const d of NB4){ const xx=x+d[0], zz=z+d[1];
+      if(xx<0||zz<0||xx>=N||zz>=N) continue;
+      if(B[zz][xx]<m) m=B[zz][xx]; }
+    DW[z][x]=m;
+  }
+}
+/* --- stepped sand band down to the water ---------------------------- */
+for(let x=0;x<N;x++) for(let z=0;z<N;z++){
+  const d=DW[z][x], h=TERR[z][x];
+  if(h<0 || d<1 || d>4) continue;
+  const tgt = d===1?1:(d===2?2:(d===3?3:4));
+  if(tgt<h && h-tgt<=4) TERR[z][x]=Math.max(1,tgt);
+}
+/* --- how steep is each column --------------------------------------- */
+const SLOPE = [];
+for(let z=0;z<N;z++){ const r=new Int8Array(N); for(let x=0;x<N;x++) r[x]=0; SLOPE.push(r); }
+
+
+/* --- strata ---------------------------------------------------------- */
+for(let x=0;x<N;x++) for(let z=0;z<N;z++){
+  const h=TERR[z][x]; if(h<0) continue;
+  const stripe = 1 + (hash2(x*7+3, z*11+5)-0.5)*0.10;     // +-5% per column
+  const headlandish = Math.hypot(x-18,z-18)<13;
+  for(let yy=0; yy<h; yy++){
+    let key;
+    if(yy===0) key='sand';
+    else if(yy===h-1){
+      if(h<=1) key='sand';
+      else if(SLOPE[z][x]>=3 || (headlandish && SLOPE[z][x]>=2)) key='rock';
+      else key = (rnd()<0.25)?'grassLite':'grass';
+    } else key='soil';
+    fillK(x,yy,z,key,0.06);
+    if(key==='soil'){ const o=idx(x,yy,z); JITA[o]*=stripe; }
+  }
+}
+
+/* --- boulders along the shoreline ------------------------------------ */
+for(let x=0;x<N;x++) for(let z=0;z<N;z++){
+  const h=TERR[z][x]; if(h<0) continue;
+  for(const d of NB4){
+    const xx=x+d[0], zz=z+d[1];
+    if(xx<0||zz<0||xx>=N||zz>=N) continue;
+    if(TERR[zz][xx]>=0) continue;
+    if(rnd()<0.50){ fillK(xx,0,zz,'rock',0.09); if(rnd()<0.40) fillK(xx,1,zz,'rock',0.09);
+      else if(rnd()<0.35) fillK(xx,2,zz,'rock',0.09); }
+    else if(h<=2 && rnd()<0.3){ fillK(x,h,z,'rock',0.09); }
+  }
+}
+/* --- pebbles and rubble on the beaches ------------------------------- */
+for(let x=1;x<N-1;x++) for(let z=1;z<N-1;z++){
+  const h=TERR[z][x]; if(h<0||h>2) continue;
+  if(DW[z][x]>1) continue;
+  if(rnd()<0.17) fillK(x,h,z, rnd()<0.5?"rock":"sand", 0.10);
+}
+
+/* --- rocks round the headland foot and on the slopes ----------------- */
+(function(){
+  for(let n=0;n<130;n++){
+    const a=rnd()*TAU, r=7+rnd()*11;
+    const x=Math.round(18+Math.cos(a)*r), z=Math.round(18+Math.sin(a)*r);
+    if(x<0||z<0||x>=N||z>=N) continue;
+    const cnt=ri(1,4);
+    for(let c=0;c<cnt;c++){
+      const xx=clamp(x+ri(-1,1),0,N-1), zz=clamp(z+ri(-1,1),0,N-1);
+      const hh=TERR[zz][xx]; if(hh<0) continue;
+      fillK(xx,hh,zz,'rock',0.08);
+      if(rnd()<0.35) fillK(xx,hh+1,zz,'rock',0.08);
+    }
+  }
+})();
+/* --- dry stone terrace walls wherever the ground steps --------------- */
+for(let x=0;x<N;x++) for(let z=0;z<N;z++){
+  const h=TERR[z][x]; if(h<0) continue;
+  for(let q=0;q<2;q++){
+    const d = q===0?[1,0]:[0,1];
+    const xx=x+d[0], zz=z+d[1];
+    if(xx<0||zz<0||xx>=N||zz>=N) continue;
+    const nh=TERR[zz][xx]; if(nh<0) continue;
+    const dif=h-nh;
+    if(dif<1||dif>4) continue;
+    if(rnd() < 0.22+0.16*dif) fillK(xx,nh,zz,'rock',0.09);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* trees                                                               */
+/* ------------------------------------------------------------------ */
+function tree(tx,tz,scale){
+  const h=TERR[tz][tx]; if(h<1) return false;
+  const tones=['darkgreen','midgreen','darkgreen','midgreen','midgreen','grassLite','grassLite','darkgreen','rcoral'];
+  const tone=pick(tones);
+  const lightOf={coral:'blossom',rcoral:'palepink',rose:'palepink',blossom:'pink',
+                 darkgreen:'midgreen',midgreen:'grassLite'};
+  const lite=lightOf[tone], litePct=rf(0.20,0.30);
+  const trunkW = rnd()<0.45?1:2, trunkH = ri(3,4);
+  const bx = tx-((trunkW-1)>>1), bz = tz-((trunkW-1)>>1);
+  for(let a=0;a<trunkW;a++) for(let b=0;b<trunkW;b++)
+    for(let y=h;y<h+trunkH;y++) fillK(bx+a,y,bz+b,'trunk',0.05);
+  const s = scale||1;
+  const rad = rf(3.0,4.5)*s;                             // 6 .. 9 cubes across
+  const blobs=[[bx, 0, bz, rad]];
+  if(rnd()<0.85){
+    const ox=Math.round(rf(-2.6,2.6)), oz=Math.round(rf(-2.6,2.6));
+    blobs.push([bx+ox, ri(2,4), bz+oz, rad*rf(0.5,0.72)]);
+  }
+  for(const bl of blobs){
+    const bcx=bl[0], bcz=bl[2], br=bl[3];
+    const ry = br*rf(0.72,0.90);
+    const cy = h+trunkH+ry*0.86+bl[1];
+    const RX=Math.ceil(br)+1, RY=Math.ceil(ry)+1;
+    for(let dx=-RX;dx<=RX;dx++) for(let dy=-RY;dy<=RY;dy++) for(let dz=-RX;dz<=RX;dz++){
+      const nd = Math.hypot(dx/br, dy/ry, dz/br);
+      let wob = 1 + (vnoise((bcx+dx)*0.34+3,(bcz+dz)*0.34+dy*0.36)-0.5)*0.46;
+      wob *= 1 + Math.sin(dx*1.7+bcx)*Math.cos(dz*1.3-bcz)*0.05;
+      if(nd>wob) continue;
+      if(nd>wob-0.70 && rnd()<0.12) continue;            // missing surface cubes
+      let key=tone;
+      if(rnd()<litePct) key=lite;
+      fillK(bcx+dx, Math.round(cy+dy), bcz+dz, key, 0.06);
+    }
+  }
+  return true;
+}
+const TREE_SPOTS=[[52,18,1],[58,25,0.95],[62,33,1.05],[56,41,0.9],[60,49,1],[50,57,0.85],
+                  [66,60,0.8],[30,21,0.9],[22,32,1],[39,13,0.95],[13,37,0.85]];
+let plantedTrees=0;
+for(const t of TREE_SPOTS) if(tree(t[0],t[1],t[2])) plantedTrees++;
+
+/* ------------------------------------------------------------------ */
+/* bushes and flowers                                                  */
+/* ------------------------------------------------------------------ */
+const FLOWERS=['red','orange','pink'];
+for(let n=0;n<26000;n++){
+  const x=ri(1,N-2), z=ri(1,N-2);
+  const h=TERR[z][x]; if(h<2) continue;
+  if(DW[z][x]<2) continue;
+  if(SLOPE[z][x]>=3) continue;
+  if(rnd()>=0.17) continue;                       // about 15% of meadow cells
+  const key = (rnd()<0.6)?'bush':FLOWERS[ri(0,2)];
+  fillK(x,h,z,key,0.06);
+}
+
+/* --- stone steps between the terraces -------------------------------- */
+(function(){
+  let made=0;
+  for(let n=0;n<4000 && made<70;n++){
+    const x=ri(2,N-3), z=ri(2,N-3);
+    const h=TERR[z][x]; if(h<2||h>7) continue;
+    const d=NB4[ri(0,3)];
+    const xx=x+d[0], zz=z+d[1];
+    if(xx<1||zz<1||xx>=N-1||zz>=N-1) continue;
+    const nb=TERR[zz][xx]; if(nb<0||nb===h) continue;
+    const lo=Math.min(h,nb), hi=Math.max(h,nb);
+    if(hi-lo<1||hi-lo>3) continue;
+    /* a short flight of stairs climbing from the low side */
+    for(let t=0;t<=hi-lo;t++) fillK(xx,lo+t,zz,'rock',0.05);
+    fillK(xx,hi+1,zz,'rock',0.05);
+    made++;
+  }
+})();
+
+/* --- dry-stone boundary walls in the meadows ------------------------- */
+(function(){
+  for(let w=0;w<16;w++){
+    let x=ri(6,N-7), z=ri(6,N-7);
+    let dx=rnd()<0.5?1:0, dz=dx?0:1;
+    const len=ri(9,22);
+    for(let t=0;t<len;t++){
+      if(x<2||z<2||x>=N-2||z>=N-2) break;
+      const h=TERR[z][x];
+      if(h>0 && DW[z][x]>2){
+        fillK(x,h+1,z,'rock',0.07);
+        if(rnd()<0.62) fillK(x,h+2,z,'rock',0.07);
+        if(rnd()<0.16) fillK(x,h+3,z,'rock',0.07);
+      }
+      if(rnd()<0.25){ if(dx){dz=1-dz;} else {dx=1-dx;} }
+      x+=dx; z+=dz;
+    }
+  }
+})();
+
+/* --- boathouse and sheds on the cove shore --------------------------- */
+function shed(cx,cz,w,d,lvl,faceZ){
+  const H=3;
+  for(let a=0;a<w;a++) for(let b=0;b<d;b++){
+    const X=cx+a, Z=cz+b;
+    if(X<0||Z<0||X>=N||Z>=N) continue;
+    const edge=(a===0||b===0||a===w-1||b===d-1);
+    for(let y=lvl;y<lvl+H;y++) if(edge) fillK(X,y,Z,(b%2===0&&edge)?'wood':'wall',0.06);
+    if(!edge) fillK(X,lvl,Z,'woodDark',0.05);
+  }
+  for(let s=0;s<2;s++){
+    for(let a=s;a<w-s;a++) for(let b=0;b<d;b++){
+      const X=cx+a,Z=cz+b; if(X<0||Z<0||X>=N||Z>=N) continue;
+      fillK(X,lvl+H+s,Z,'roofBrown',0.06);
+    }
+  }
+  if(faceZ<0 && cx>=0 && cz+faceZ>=0) setK(cx+(w>>1), lvl+1, cz-1, 'woodDark');
+}
+shed(22,45,5,4,Math.max(1,TERR[45][22]), -1);
+shed(41,47,4,5,Math.max(1,TERR[47][41]), -1);
+shed(30,36,6,4,Math.max(1,TERR[36][30]), -1);
+
+/* --- retaining walls between the terraces ---------------------------- */
+(function(){
+  for(let x=1;x<N-1;x++) for(let z=1;z<N-1;z++){
+    const h=TERR[z][x]; if(h<2) continue;
+    for(const d of NB4){
+      const xx=x+d[0], zz=z+d[1];
+      if(xx<0||zz<0||xx>=N||zz>=N) continue;
+      const nh=TERR[zz][xx]; if(nh<0||nh>=h) continue;
+      const drop=h-nh; if(drop<2||drop>4) continue;
+      if(rnd()<0.45) continue;
+      for(let y=nh;y<h;y++) fillK(xx,y,zz,'rock',0.07);
+    }
+  }
+})();
+
+/* --- scree and outcrops on the steep ground --------------------------- */
+(function(){
+  for(let n=0;n<1100;n++){
+    const x=ri(2,N-3), z=ri(2,N-3);
+    const h=TERR[z][x]; if(h<3) continue;
+    if(SLOPE[z][x]<2) continue;
+    const cnt=ri(1,3);
+    for(let c=0;c<cnt;c++){
+      const xx=clamp(x+ri(-1,1),0,N-1), zz=clamp(z+ri(-1,1),0,N-1);
+      const hh=TERR[zz][xx]; if(hh<0) continue;
+      fillK(xx,hh,zz,rnd()<0.7?'rock':'grassLite',0.09);
+      if(rnd()<0.3) fillK(xx,hh+1,zz,'rock',0.09);
+    }
+  }
+})();
+
+/* --- chunky rock outcrops on the headland flank ---------------------- */
+(function(){
+  for(let k=0;k<5;k++){
+    const a=rnd()*TAU, rr=8+rnd()*7;
+    const bx=Math.round(18+Math.cos(a)*rr), bz=Math.round(18+Math.sin(a)*rr);
+    const w=ri(2,4), hgt=ri(2,4);
+    for(let dx=0;dx<w;dx++) for(let dz=0;dz<w;dz++) for(let dy=0;dy<hgt;dy++){
+      if(dx+dz>hgt+w-2 && rnd()<0.7) continue;
+      const x=bx+dx, z=bz+dz;
+      if(x<1||z<1||x>=N-1||z>=N-1) continue;
+      const hh=TERR[z][x]; if(hh<0) continue;
+      fillK(x,hh+dy,z,'rock',0.08);
+    }
+  }
+})();
+
+/* --- stone quay along the inner shore of the cove --------------------- */
+(function(){
+  for(let x=1;x<N-1;x++) for(let z=1;z<N-1;z++){
+    const h=TERR[z][x]; if(h<1||h>4) continue;
+    /* keep the quay to the sheltered inner shore of the cove */
+    const dx0=x-COVE.ax;
+    if(dx0*dx0+(z-COVE.head)*(z-COVE.head) > 900) continue;
+    let wet=false;
+    for(const d of NB4){ const xx=x+d[0], zz=z+d[1];
+      if(xx<0||zz<0||xx>=N||zz>=N){ wet=true; continue; }
+      if(TERR[zz][xx]<0) wet=true; }
+    if(!wet) continue;
+    if(rnd()>0.80) continue;
+    fillK(x,h,z,'rock',0.08);                          // kerb stones
+    if(rnd()<0.30) fillK(x,h+1,z,rnd()<0.6?'rock':'bush',0.08);
+  }
+})();
+
+/* --- low hedges edging the terraces ----------------------------------- */
+(function(){
+  for(let x=2;x<N-2;x++) for(let z=2;z<N-2;z++){
+    const h=TERR[z][x]; if(h<2) continue;
+    if(SLOPE[z][x]>=3) continue;
+    let edge=false;
+    for(const d of NB4){ const xx=x+d[0], zz=z+d[1];
+      if(xx<0||zz<0||xx>=N||zz>=N) continue;
+      const nh=TERR[zz][xx]; if(nh<0 || Math.abs(nh-h)>=2) edge=true; }
+    if(edge && rnd()<0.38) fillK(x,h,z,rnd()<0.7?'bush':'darkgreen',0.07);
+  }
+})();
+
+/* --- ground texture: scattered tufts, stones and weeds --------------- */
+(function(){
+  for(let x=1;x<N-1;x++) for(let z=1;z<N-1;z++){
+    const h=TERR[z][x]; if(h<2||DW[z][x]<2) continue;
+    if(SLOPE[z][x]>=3) continue;
+    if(rnd()>=0.19) continue;
+    const r=rnd();
+    if(r<0.42){ fillK(x,h+1,z,'bush',0.10); if(rnd()<0.35) fillK(x,h+2,z,'grassLite',0.10); }
+    else if(r<0.72){ fillK(x,h+1,z,'rock',0.12); }
+    else { fillK(x,h+1,z,rnd()<0.5?'grassLite':'darkgreen',0.10);
+           if(rnd()<0.4) fillK(x+ri(-1,1),h+1,z+ri(-1,1),'bush',0.10); }
+  }
+})();
+
+/* --- small walled gardens beside the cottages ------------------------ */
+(function(){
+  for(let ci=0;ci<COTTAGES.length;ci++){
+    const c=COTTAGES[ci], lvl=c.lvl||TERR[c.cz][c.cx];
+    const W=(c.w||6), D=(c.d||5);
+    const gx=c.cx+(W/2|0)+3, gz=c.cz;
+    let ok=true;
+    for(let dx=-3;dx<=4;dx++) for(let dz=-3;dz<=3;dz++){
+      const x=gx+dx, z=gz+dz;
+      if(x<1||z<1||x>=N-1||z>=N-1){ ok=false; break; }
+      if(TERR[z][x]<0 || Math.abs(TERR[z][x]-lvl)>1){ ok=false; break; }
+    }
+    if(!ok) continue;
+    const H=TERR[gz][gx];
+    for(let dx=-3;dx<=4;dx++) for(let dz=-3;dz<=3;dz++){
+      const x=gx+dx, z=gz+dz;
+      const border = (Math.abs(dx)>=3 || Math.abs(dz)>=3);
+      if(border){ fillK(x,H,z, ((dx+dz)&1)?'rock':'sand', 0.06); }
+      else { fillK(x,H+1,z, rnd()<0.4?'bush':(rnd()<0.5?'rose':'grassLite'), 0.10); }
+    }
+    /* gate gap on the side facing the house */
+    fillK(gx-Math.sign(gx-c.cx)*3, H, gz, 'sand', 0.06);
+  }
+})();
+
+/* ------------------------------------------------------------------ */
+/* lamps: window / lantern / lamp cubes (own instanced mesh)            */
+/* ------------------------------------------------------------------ */
+const LAMPS = [];
+
+/* ------------------------------------------------------------------ */
+/* cottages                                                            */
+/* ------------------------------------------------------------------ */
+function cottage(c){
+  const {cx,cz,w,d,lvl,ang}=c;
+  const along = ((ang%180)+180)%180 < 45;
+  const W = along? w : d, D = along? d : w;
+  const x0 = cx-((W-1)>>1), z0 = cz-((D-1)>>1);
+  const WH=4, RH=3;
+  const wallKey = rnd()<0.75 ? 'wall' : 'ochre';
+  const roofKey = rnd()<0.62 ? 'roofRed' : 'roofBrown';
+  /* stone footing */
+  for(let a=-1;a<=W;a++) for(let b=-1;b<=D;b++){
+    const X=x0+a, Z=z0+b;
+    if(X<0||Z<0||X>=N||Z>=N) continue;
+    fillK(X,lvl-1,Z,'rock',0.07);
+  }
+  for(let a=0;a<W;a++) for(let b=0;b<D;b++){
+    const X=x0+a, Z=z0+b;
+    if(X<0||Z<0||X>=N||Z>=N) continue;
+    const edge=(a===0||b===0||a===W-1||b===D-1);
+    for(let y=lvl;y<lvl+WH;y++) if(edge) fillK(X,y,Z,wallKey,0.05);
+    if(!edge) fillK(X,lvl,Z,'woodDark',0.05);         // floor
+  }
+  /* door (2 high, in the wall) and windows set into the walls */
+  const DX = cx, DZ = z0;                             // the door faces the cove
+  if(DX>=0&&DZ>=0&&DX<N&&DZ<N){
+    for(let y=lvl;y<lvl+2;y++) setK(DX,y,DZ,'woodDark');
+    fillK(DX,lvl,DZ-1,'rock',0.06);                   // doorstep
+  }
+  const wy=lvl+2;
+  const wins=[];
+  if(along){
+    wins.push([x0+1,wy,z0],[x0+W-2,wy,z0],[x0+1,wy,z0+D-1],[x0+W-2,wy,z0+D-1]);
+    wins.push([x0,wy,cz],[x0+W-1,wy,cz]);
+  }else{
+    wins.push([x0,wy,z0+1],[x0+W-1,wy,z0+1],[x0,wy,z0+D-2],[x0+W-1,wy,z0+D-2]);
+    wins.push([cx,wy,z0],[cx,wy,z0+D-1]);
+  }
+
+  for(const [X,Y,Z] of wins){
+    if(X<0||Z<0||X>=N||Z>=N) continue;
+    setK(X,Y,Z,'glass');
+  }
+  /* stepped gable roof */
+  for(let s=0;s<RH;s++){
+    const iw = Math.floor(s/1.0), il = (s===RH-1)?1:0;
+    for(let a=il;a<W-il;a++) for(let b=iw;b<D-iw;b++){
+      const X=x0+a, Z=z0+b;
+      if(X<0||Z<0||X>=N||Z>=N) continue;
+      fillK(X,lvl+WH+s,Z,roofKey,0.06);
+    }
+  }
+  /* chimney */
+  if(rnd()<0.8){
+    const X=x0+(along?W-2:0), Z=z0+(along?0:D-2);
+    for(let y=0;y<2;y++) fillK(X,lvl+WH+y,Z,'rock',0.06);
+  }
+}
+for(const c of COTTAGES) cottage(c);
+
+
+/* ------------------------------------------------------------------ */
+/* pier                                                                */
+/* ------------------------------------------------------------------ */
+const PIER = { x0:19, z0:50, len:13 };
+const PIERX=[PIER.x0+PIER.len-1, PIER.z0];
+for(let t=0;t<PIER.len;t++){
+  const x=PIER.x0+t;
+  for(let dz=0;dz<2;dz++){
+    const z=PIER.z0+dz;
+    fillK(x,1,z,'wood',0.07);
+    fillK(x,0,z,'woodDark',0.07);
+  }
+}
+/* mooring posts alongside the deck */
+for(let t=2;t<PIER.len;t+=4){ fillK(PIER.x0+t,1,PIER.z0-1,'woodDark',0.06); fillK(PIER.x0+t,1,PIER.z0+2,'woodDark',0.06); }
+/* crates and barrels on the shore end of the pier */
+fillK(PIER.x0+1,2,PIER.z0-1,'wood',0.08); fillK(PIER.x0+2,2,PIER.z0-1,'woodDark',0.08);
+fillK(PIER.x0+1,3,PIER.z0-1,'wood',0.06);
+/* lamp post at the far end */
+const LP=[PIER.x0+PIER.len-1, PIER.z0];
+for(let y=2;y<5;y++) fillK(LP[0],y,LP[1],'woodDark',0.05);
+setK(LP[0],5,LP[1],'glass');
+fillK(LP[0],6,LP[1],'woodDark',0.05);
+
+/* --- stone breakwater guarding the mouth of the cove ----------------- */
+(function(){
+  /* an arc of rubble running from the east shore out into the cove */
+  let prev=null;
+  for(let t=0;t<=16;t++){
+    const u=t/16;
+    const x=Math.round(44 - 20*u + Math.sin(u*2.4)*2.2);
+    const z=Math.round(64 - 15*u - Math.sin(u*1.7)*1.5);
+    for(let w=-1;w<=1;w++){
+      const xx=x+w, zz=z+((t%3===0)?1:0);
+      if(xx<1||zz<1||xx>=N-1||zz>=N-1) continue;
+      fillK(xx,0,zz,'rock',0.10);
+      if(rnd()<0.8) fillK(xx,1,zz,'rock',0.10);
+      if(prev && rnd()<0.55) fillK(xx,2,zz,rnd()<0.4?'rock':'sand',0.10);
+    }
+    prev=[x,z];
+  }
+  /* beacon post at the tip */
+  const bx=prev[0], bz=prev[1];
+  for(let y=0;y<4;y++) fillK(bx,y+1,bz,'woodDark',0.06);
+  setK(bx,5,bz,'glass');
+  fillK(bx,6,bz,'roofRed',0.05);
+})();
+
+/* --- stepped stone path from the village down to the quay ------------- */
+(function(){
+  let x=26, z=45;
+  for(let n=0;n<40;n++){
+    if(Math.abs(PIERX[0]-x) >= Math.abs(PIERX[1]-z)) x += Math.sign(PIERX[0]-x);
+    else z += Math.sign(PIERX[1]-z);
+    if(x<1||z<1||x>=N-1||z>=N-1) break;
+    const h=TERR[z][x]; if(h<0) break;
+    fillK(x,h,z,'sand',0.05);
+    if(rnd()<0.35) fillK(x,h+1,z,'rock',0.07);
+    if(n>6 && rnd()<0.3) fillK(x+1,h,z,'rock',0.07);
+  }
+})();
+
+/* ------------------------------------------------------------------ */
+/* lighthouse                                                          */
+/* ------------------------------------------------------------------ */
+let LIGHTHOUSE_POS=[18.5, 28, 18.5];
+(function lighthouse(){
+  const cx=LH.x, cz=LH.z, y0=PAD.h;
+  /* plinth */
+  for(let dx=-4;dx<=4;dx++) for(let dz=-4;dz<=4;dz++){
+    if(Math.hypot(dx,dz)>4.2) continue;
+    fillK(cx+dx,y0-1,cz+dz,'rock',0.06);
+  }
+  for(let y=0;y<14;y++){
+    const r = lerp(3.5,2.5,y/13);                    // 7 across -> 5 across
+    const rad=Math.ceil(r);
+    for(let dx=-rad;dx<=rad;dx++) for(let dz=-rad;dz<=rad;dz++){
+      const dd=Math.hypot(dx,dz);
+      if(dd>r-0.02) continue;
+      let key='wall';
+      if(y===4||y===5||y===9||y===10) key='roofRed';
+      if(y===0) key='rock';
+      if(dd>r-1.02 && y>0 && y<3) key='rock';
+      fillK(cx+dx,y0+y,cz+dz,key,0.05);
+    }
+  }
+  /* door + one window */
+  setK(cx, y0+1, cz-4, 'woodDark');
+  setK(cx, y0+8, cz-2, 'glass');
+  /* gallery */
+  const gy=y0+14;
+  for(let dx=-4;dx<=4;dx++) for(let dz=-4;dz<=4;dz++){
+    const dd=Math.hypot(dx,dz);
+    if(dd<=3.95) fillK(cx+dx,gy,cz+dz,'rock',0.05);
+  }
+  for(let dx=-4;dx<=4;dx++) for(let dz=-4;dz<=4;dz++){
+    const dd=Math.hypot(dx,dz);
+    if(dd>3.0 && dd<=3.95 && ((dx+dz)&1)===0) fillK(cx+dx,gy+1,cz+dz,'woodDark',0.05);
+  }
+  /* lantern room 3 x 3 x 3, dark corner posts */
+  const ly=gy+1;
+  for(let dx=-1;dx<=1;dx++) for(let dz=-1;dz<=1;dz++) for(let dy=0;dy<3;dy++){
+    const corner=(Math.abs(dx)===1&&Math.abs(dz)===1);
+    const key=corner?'woodDark':(dy===2?'roofRed':'glass');
+    fillK(cx+dx,ly+dy,cz+dz,key,0.03);
+  }
+  /* stepped terracotta cap */
+  for(let dx=-1;dx<=1;dx++) for(let dz=-1;dz<=1;dz++) fillK(cx+dx,ly+3,cz+dz,'roofRed',0.05);
+  fillK(cx,ly+4,cz,'roofRed',0.05);
+  fillK(cx,ly+5,cz,'woodDark',0.05);
+  LIGHTHOUSE_POS=[cx+0.5, ly+1.5, cz+0.5]; LH.base=y0;
+})();
+const LH_TOP_Y = LH.base+14+1+3+2+0.5;      // top of the finial, world y
+
+/* ------------------------------------------------------------------ */
+/* emit static instances                                               */
+/* ------------------------------------------------------------------ */
+const DIRS=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
+const emis=[];
+for(let j=0;j<GY;j++) for(let k=0;k<GZ;k++) for(let i=0;i<GX;i++){
+  const o=idx(i,j,k);
+  if(!occ[o]) continue;
+  if(KEY[o]===KIDX.glass) continue;              // drawn by the lamp mesh
+  let vis=false;
+  for(const d of DIRS){ if(!isSolid(i+d[0],j+d[1],k+d[2])){ vis=true; break; } }
+  if(!vis) continue;
+  emis.push(o);
+}
+const COUNT = emis.length;
+
+const tmpWhite = new THREE.Color(1,1,1);
+const voxGeo = new THREE.BoxGeometry(1,1,1);
+const voxMat = new THREE.MeshLambertMaterial({ color:0xffffff });
+const voxMesh = new THREE.InstancedMesh(voxGeo, voxMat, Math.max(1,COUNT));
+voxMesh.castShadow = true; voxMesh.receiveShadow = true;
+const mArr = voxMesh.instanceMatrix.array;
+const keyArr = new Uint8Array(COUNT), jitArr = new Float32Array(COUNT);
+for(let n=0;n<COUNT;n++){
+  const o=emis[n];
+  const i=o%GX, k=((o/GX)|0)%GZ, j=(o/(GX*GZ))|0;
+  const m=n*16;
+  mArr[m]=1;mArr[m+1]=0;mArr[m+2]=0;mArr[m+3]=0;
+  mArr[m+4]=0;mArr[m+5]=1;mArr[m+6]=0;mArr[m+7]=0;
+  mArr[m+8]=0;mArr[m+9]=0;mArr[m+10]=1;mArr[m+11]=0;
+  mArr[m+12]=i+0.5;mArr[m+13]=j+0.5;mArr[m+14]=k+0.5;mArr[m+15]=1;
+  keyArr[n]=KEY[o]; jitArr[n]=JITA[o];
+}
+voxMesh.instanceMatrix.needsUpdate = true;
+voxMesh.count = COUNT;
+for(let n=0;n<COUNT;n++) voxMesh.setColorAt(n, tmpWhite);
+const colArr = voxMesh.instanceColor.array;
+scene.add(voxMesh);
+
+/* every glass voxel becomes a lamp instance (lantern room, windows, lamps) */
+LAMPS.length = 0;
+for(let j=0;j<GY;j++) for(let k=0;k<GZ;k++) for(let i=0;i<GX;i++){
+  const o=idx(i,j,k);
+  if(occ[o] && KEY[o]===KIDX.glass) LAMPS.push([i+0.5, j+0.5, k+0.5]);
+}
+
+/* lamp instanced mesh (windows, lantern, lamps) */
+const lampMat = new THREE.MeshBasicMaterial({ color:new THREE.Color(PAL.glassDark) });
+const lampMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1,1,1), lampMat, Math.max(1,LAMPS.length));
+lampMesh.castShadow=false; lampMesh.receiveShadow=false;
+{
+  const dummy=new THREE.Object3D();
+  for(let i=0;i<LAMPS.length;i++){ dummy.position.set(LAMPS[i][0],LAMPS[i][1],LAMPS[i][2]);
+    dummy.scale.setScalar(1.0); dummy.updateMatrix(); lampMesh.setMatrixAt(i,dummy.matrix); }
+  lampMesh.instanceMatrix.needsUpdate=true;
+}
+lampMesh.count=LAMPS.length;
+scene.add(lampMesh);
+
+console.info('[Lighthouse Cove] static voxel instances:', COUNT,
+             '| lamps:', LAMPS.length, '| trees:', plantedTrees);
+const keyCount = {};
+for(let n=0;n<COUNT;n++){ const nm=KEYS[keyArr[n]]; keyCount[nm]=(keyCount[nm]||0)+1; }
+window.__diag = { instances:COUNT, lamps:LAMPS.length, trees:plantedTrees,
+                  lhTop:LH_TOP_Y, keys:keyCount };
+
+/* ------------------------------------------------------------------ */
+/* water slab + sea disc                                               */
+/* ------------------------------------------------------------------ */
+const slabGeo = new THREE.BoxGeometry(N, 3, N);
+const slabMat = new THREE.MeshLambertMaterial({ color:new THREE.Color(PAL.water) });
+const slab = new THREE.Mesh(slabGeo, slabMat);
+slab.position.set(HALF, -1.5, HALF);
+slab.receiveShadow = true; slab.castShadow = false;
+scene.add(slab);
+
+const SEA_R = N*2.05;
+const seaGeo = new THREE.RingGeometry(0, SEA_R, 96, 8);
+seaGeo.rotateX(-Math.PI/2);
+{
+  const pos = seaGeo.attributes.position;
+  const cols = new Float32Array(pos.count*3);
+  seaGeo.setAttribute('color', new THREE.BufferAttribute(cols,3));
+  seaGeo.userData.cols = cols;
+}
+const seaMat = new THREE.MeshPhongMaterial({ vertexColors:true, shininess:12,
+  specular:new THREE.Color('#4c4a42') });
+const sea = new THREE.Mesh(seaGeo, seaMat);
+sea.position.set(HALF, SLAB_BOT, HALF);
+scene.add(sea);
+const seaPosAttr = seaGeo.attributes.position;
+const seaRad = new Float32Array(seaPosAttr.count);
+for(let v=0;v<seaPosAttr.count;v++)
+  seaRad[v] = Math.hypot(seaPosAttr.getX(v), seaPosAttr.getZ(v))/N;   // in tile widths
+const seaCols = seaGeo.attributes.color.array;
+let SEA_GAIN = 1.62;
+function updateSea(d){
+  const ci = E_N.seaIn, co = E_D.seaIn, cn = E_N.seaOut, dn = E_D.seaOut;
+  for(let v=0;v<seaRad.length;v++){
+    const t = smoothstep(1.16,2.02,seaRad[v]);
+    const dayC = mixc(ci,co,t), nightC = mixc(cn,dn,t);
+    const c = mixc(nightC,dayC,d);
+    seaCols[v*3]=c[0]*SEA_GAIN; seaCols[v*3+1]=c[1]*SEA_GAIN; seaCols[v*3+2]=c[2]*SEA_GAIN;
+  }
+  seaGeo.attributes.color.needsUpdate = true;
+}
+
+/* ------------------------------------------------------------------ */
+/* sky                                                                 */
+/* ------------------------------------------------------------------ */
+const skyMat = new THREE.ShaderMaterial({
+  uniforms:{ top:{value:new THREE.Color()}, bot:{value:new THREE.Color()} },
+  depthWrite:false, depthTest:false,
+  vertexShader:`varying float vY; void main(){ vec4 wp = modelMatrix*vec4(position,1.0);
+     vY = normalize(wp.xyz - cameraPosition).y; gl_Position = projectionMatrix*viewMatrix*wp; }`,
+  fragmentShader:`uniform vec3 top; uniform vec3 bot; varying float vY;
+     void main(){ float t = smoothstep(0.015, 0.60, vY);
+       vec3 c = mix(bot, top, t);
+       c = pow(c, vec3(0.4545));          // linear -> display space
+       gl_FragColor = vec4(c, 1.0); }`
+});
+skyMat.side = THREE.BackSide;
+const skyMesh = new THREE.Mesh(new THREE.SphereGeometry(900, 24, 16), skyMat);
+skyMesh.renderOrder = -1000; skyMesh.frustumCulled = false;
+scene.add(skyMesh);
+
+/* stars */
+const STAR_N = 150;
+const starGeo = new THREE.BufferGeometry();
+{
+  const p=new Float32Array(STAR_N*3), s=new Float32Array(STAR_N), c=new Float32Array(STAR_N*3);
+  for(let i=0;i<STAR_N;i++){
+    const a=rnd()*TAU, e=Math.asin(rnd()*0.98+0.02);
+    const R=860;
+    p[i*3]=Math.cos(e)*Math.sin(a)*R; p[i*3+1]=Math.sin(e)*R; p[i*3+2]=Math.cos(e)*Math.cos(a)*R;
+    s[i]=rf(1.0,2.0);
+    const warm=rnd(); const tint = warm<0.5? [1,0.93,0.85] : (warm<0.8?[0.88,0.93,1]:[1,1,1]);
+    c[i*3]=tint[0]; c[i*3+1]=tint[1]; c[i*3+2]=tint[2];
+  }
+  starGeo.setAttribute('position', new THREE.BufferAttribute(p,3));
+  starGeo.setAttribute('size', new THREE.BufferAttribute(s,1));
+  starGeo.setAttribute('acolor', new THREE.BufferAttribute(c,3));
+}
+const starMat = new THREE.ShaderMaterial({
+  uniforms:{ opacity:{value:1}, pxScale:{value:1} },
+  transparent:true, depthWrite:false, depthTest:false, blending:THREE.AdditiveBlending,
+  vertexShader:`attribute float size; attribute vec3 acolor; uniform float pxScale;
+    varying vec3 vC; varying float vS;
+    void main(){ vC=acolor; vec4 mv = modelViewMatrix*vec4(position,1.0);
+      gl_PointSize = size*pxScale; gl_Position = projectionMatrix*mv; vS = gl_Position.w; }`,
+  fragmentShader:`uniform float opacity; varying vec3 vC;
+    void main(){ vec2 d=gl_PointCoord-0.5; float r=length(d);
+      float a = smoothstep(0.5,0.12,r); if(a<=0.0) discard;
+      gl_FragColor = vec4(vC, a*opacity); }`
+});
+const stars = new THREE.Points(starGeo, starMat);
+stars.renderOrder=-999; stars.frustumCulled=false;
+scene.add(stars);
+
+/* ------------------------------------------------------------------ */
+/* clouds                                                              */
+/* ------------------------------------------------------------------ */
+const cloudMat = new THREE.MeshLambertMaterial({ color:0xe8c4a8 });
+const clouds = [];
+(function(){
+  const geo = new THREE.BoxGeometry(1,1,1);
+  for(let c=0;c<6;c++){
+    const cells=[];
+    const W=ri(5,7);
+    for(let a=0;a<W;a++) for(let b=0;b<ri(2,3);b++){
+      if(b===2 && rnd()<0.45) continue;
+      cells.push([a,0,b]);
+    }
+    const W2=ri(3,4);
+    const ox=Math.floor((W-W2)/2);
+    for(let a=0;a<W2;a++) for(let b=0;b<ri(1,2);b++) cells.push([ox+a,1,b]);
+    if(rnd()<0.5){ const W3=ri(1,3); for(let a=0;a<W3;a++) cells.push([1+a,2,0]); }
+    const inst = new THREE.InstancedMesh(geo, cloudMat, cells.length);
+    const dummy = new THREE.Object3D();
+    for(let i=0;i<cells.length;i++){
+      dummy.position.set(cells[i][0]*1.0, cells[i][1]*1.0, cells[i][2]*1.0);
+      dummy.updateMatrix(); inst.setMatrixAt(i, dummy.matrix);
+    }
+    inst.instanceMatrix.needsUpdate=true;
+    const grp = new THREE.Group();
+    grp.add(inst);
+    const ang = (c/6)*TAU + rf(-0.3,0.3);
+    const el = rf(5,15)*D2R;
+    const R = SEA_R*rf(0.55,0.8);
+    grp.userData = { ang, el, R, sp: rf(0.8,1.2) };
+    placeCloud(grp);
+    scene.add(grp); clouds.push(grp);
+  }
+})();
+function placeCloud(g){
+  const {ang,el,R}=g.userData;
+  g.position.set(HALF+Math.cos(ang)*R, SLAB_BOT+Math.tan(el)*R, HALF+Math.sin(ang)*R);
+  g.scale.setScalar(R*0.028);
+  g.lookAt(HALF, SLAB_BOT, HALF);
+}
+
+/* ------------------------------------------------------------------ */
+/* motes                                                               */
+/* ------------------------------------------------------------------ */
+function makeSprite(){
+  const c=document.createElement('canvas'); c.width=c.height=64;
+  const g=c.getContext('2d');
+  const gr=g.createRadialGradient(32,32,0,32,32,32);
+  gr.addColorStop(0,'rgba(255,255,255,1)');
+  gr.addColorStop(0.35,'rgba(255,255,255,0.55)');
+  gr.addColorStop(1,'rgba(255,255,255,0)');
+  g.fillStyle=gr; g.fillRect(0,0,64,64);
+  const t=new THREE.CanvasTexture(c); t.colorSpace=THREE.SRGBColorSpace; return t;
+}
+const MOTE_N=60;
+const motePos=new Float32Array(MOTE_N*3), moteSeed=[];
+for(let i=0;i<MOTE_N;i++){
+  moteSeed.push([rf(-10,80), rf(0,26), rf(-10,80), rnd()*TAU, rf(0.3,1.0)]);
+}
+const moteGeo=new THREE.BufferGeometry();
+moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos,3));
+const moteTex = makeSprite();
+const moteMat=new THREE.PointsMaterial({ size:0.9, sizeAttenuation:true, map:moteTex,
+  transparent:true, depthWrite:false, blending:THREE.AdditiveBlending, color:new THREE.Color('#ffe9c8'), opacity:0.85 });
+const motes=new THREE.Points(moteGeo, moteMat);
+motes.frustumCulled=false;
+scene.add(motes);
+
+/* ------------------------------------------------------------------ */
+/* moving parts                                                        */
+/* ------------------------------------------------------------------ */
+const boxGeo = new THREE.BoxGeometry(1,1,1);
+function lam(color){ return new THREE.MeshLambertMaterial({ color:new THREE.Color(color) }); }
+
+/* ---- foam: flattened cubes lapping against the beaches --------------- */
+const foamCells=[], foamPh=[];
+(function(){
+  for(let x=1;x<N-1;x++) for(let z=1;z<N-1;z++){
+    if(TERR[z][x]>=0) continue;                       // open water only
+    let beach=false;
+    for(const d of NB4){
+      const xx=x+d[0], zz=z+d[1];
+      if(xx<0||zz<0||xx>=N||zz>=N) continue;
+      if(TERR[zz][xx]>=0) beach=true;
+    }
+    if(!beach) continue;
+    if(rnd()<0.10) continue;
+    foamCells.push(x+0.5, 0.15, z+0.5);
+    foamPh.push(rnd()*TAU);
+  }
+})();
+const FOAM_N = foamPh.length;
+const foamMat=new THREE.MeshLambertMaterial({ color:0xf3f6f2, transparent:true, opacity:0.7 });
+const foam=new THREE.InstancedMesh(boxGeo, foamMat, Math.max(1,FOAM_N));
+foam.castShadow=false; foam.receiveShadow=false;
+{
+  const d=new THREE.Object3D();
+  for(let i=0;i<FOAM_N;i++){ d.position.set(foamCells[i*3],foamCells[i*3+1],foamCells[i*3+2]);
+    d.scale.set(1.0,0.3,1.0); d.updateMatrix(); foam.setMatrixAt(i,d.matrix); }
+  foam.instanceMatrix.needsUpdate=true;
+}
+foam.count = FOAM_N;
+scene.add(foam);
+
+/* ---- boats ---- */
+const boats=[];
+const foamDummy=new THREE.Object3D();
+function boat(x,z,rot,hullKey){
+  const g=new THREE.Group();
+  const mk=(sx,sy,sz,px,py,pz,col)=>{
+    const m=new THREE.Mesh(boxGeo, lam(col)); m.scale.set(sx,sy,sz); m.position.set(px,py,pz);
+    m.castShadow=true; g.add(m); return m;
+  };
+  /* hull 7 x 3, 2 high */
+  for(let i=0;i<7;i++){
+    mk(1,2,3, i-3, 0.4, 0, hullKey);
+    mk(1,1,1, i-3, 1.6, 1.4, PAL.wood);
+    mk(1,1,1, i-3, 1.6,-1.4, PAL.wood);
+  }
+  mk(1,1,3,-3.6,1.6,0,PAL.wood); mk(1,1,3,3.6,1.6,0,PAL.wood);
+  mk(5,1,1, 0,1.0,0, PAL.woodDark);
+  const b={ g, phase:rnd()*TAU };
+  boats.push(b);
+  scene.add(g);
+  g.position.set(x,0,z); g.rotation.y=rot;
+  b.baseRot=rot; b.x=x; b.z=z;
+  if(hullKey===PAL.wall){                       // mast + sail on the cream one
+    const mast=new THREE.Mesh(boxGeo, lam(PAL.woodDark));
+    mast.scale.set(0.3,7,0.3); mast.position.set(-1,5.2,0); g.add(mast);
+    const sailGeo=new THREE.BufferGeometry();
+    const v=new Float32Array([0,0,0, 0,6.4,0, 4.6,0.4,0]);
+    sailGeo.setAttribute('position',new THREE.BufferAttribute(v,3));
+    sailGeo.computeVertexNormals();
+    const sailMat=new THREE.MeshLambertMaterial({ color:new THREE.Color(PAL.wall), side:THREE.DoubleSide });
+    const sail=new THREE.Mesh(sailGeo,sailMat); sail.position.set(-0.8,2.0,0.1); g.add(sail);
+    b.sail=sail;
+  }
+  return b;
+}
+boat(27,58, 0.30, PAL.hullRed);
+boat(35,63,-0.55, PAL.hullGreen);
+boat(31,53, 1.10, PAL.hullCream);
+
+/* ---- gulls ---- */
+const gulls=[];
+(function(){
+  for(let i=0;i<5;i++){
+    const g=new THREE.Group();
+    const body=new THREE.Mesh(boxGeo, lam('#dfe3df')); body.scale.set(1.9,0.7,0.8); g.add(body);
+    const head=new THREE.Mesh(boxGeo, lam('#e9ece8')); head.scale.set(0.55,0.55,0.55); head.position.set(0.9,0.28,0); g.add(head);
+    const tail=new THREE.Mesh(boxGeo, lam('#cfd2cf')); tail.scale.set(0.7,0.2,0.4); tail.position.set(-1.0,0.05,0); g.add(tail);
+    const wl=new THREE.Group(), wr=new THREE.Group();
+    const mw=new THREE.Mesh(boxGeo, lam('#b9bebb')); mw.scale.set(1.0,0.28,2.2); mw.position.z=1.2; wl.add(mw);
+    const mw2=new THREE.Mesh(boxGeo, lam('#e6e8e4')); mw2.scale.set(0.8,0.24,1.3); mw2.position.set(-0.1,0.05,2.6); wl.add(mw2);
+    const mr=mw.clone(); const mr2=mw2.clone(); wr.add(mr); wr.add(mr2);
+    wl.position.z=0.3; wr.position.z=-0.3; wr.rotation.y=Math.PI;
+    g.add(wl); g.add(wr);
+    g.scale.setScalar(0.6);
+    scene.add(g);
+    gulls.push({ g, wl, wr, r:rf(20,35), alt:rf(26,38), a0:rnd()*TAU, sp:rf(0.16,0.26)*(rnd()<0.5?-1:1), ph:rnd()*TAU });
+  }
+})();
+
+/* ---- beam ---- */
+const beamGroup = new THREE.Group();
+const beamMat = new THREE.MeshBasicMaterial({ vertexColors:true, transparent:true,
+  blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.FrontSide, opacity:0.26 });
+(function(){
+  const LEN=N*1.2, RE=6, SEG=24, RAD=12;
+  const geo=new THREE.CylinderGeometry(RE,0.6,LEN,RAD,1,true);
+  geo.translate(0,-LEN/2,0);
+  geo.rotateX(-Math.PI/2);            // point down -Z? -> we rotate to +Z below
+  geo.rotateX(Math.PI);               // now the cone points toward +Z
+  const pos=geo.attributes.position;
+  const cols=new Float32Array(pos.count*3);
+  const start=new THREE.Color('#fff0c8').multiplyScalar(0.35);
+  for(let i=0;i<pos.count;i++){
+    const t=clamp(pos.getZ(i)/LEN,0,1);
+    cols[i*3]=start.r*(1-t); cols[i*3+1]=start.g*(1-t); cols[i*3+2]=start.b*(1-t);
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(cols,3));
+  const mA=new THREE.Mesh(geo,beamMat), mB=new THREE.Mesh(geo,beamMat);
+  mA.frustumCulled=false; mB.frustumCulled=false;
+  /* a slight downward rake keeps the shafts sweeping the water rather than
+     slicing across the sky when they point along the view axis.  the pitch is
+     applied inside each cone's own yaw so both beams dip downwards. */
+  [[mA,0],[mB,Math.PI]].forEach(([m,yaw])=>{
+    const outer=new THREE.Group(); outer.rotation.y=yaw;
+    const inner=new THREE.Group(); inner.rotation.x=-15*D2R; inner.add(m);
+    outer.add(inner); beamGroup.add(outer);
+  });
+})();
+beamGroup.visible=false;
+scene.add(beamGroup);
+
+const glowSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map:moteTex, color:new THREE.Color('#fff0c8'),
+  transparent:true, blending:THREE.AdditiveBlending, depthWrite:false, opacity:0 }));
+glowSprite.scale.setScalar(9);
+scene.add(glowSprite);
+
+/* ------------------------------------------------------------------ */
+/* UI                                                                  */
+/* ------------------------------------------------------------------ */
+let orbitOn = true, rough = false, dayAnim = null;
+const btnOrbit=document.getElementById('btnOrbit');
+const btnDay=document.getElementById('btnDay');
+const seaCalm=document.getElementById('seaCalm'), seaRough=document.getElementById('seaRough');
+controls.autoRotate=true; controls.autoRotateSpeed=2.0;
+btnOrbit.addEventListener('click',()=>{ orbitOn=!orbitOn; controls.autoRotate=orbitOn; btnOrbit.classList.toggle('on',orbitOn); });
+btnDay.addEventListener('click',()=>{
+  const cur = timeVal();
+  const target = dayFactor>0.5 ? 0 : 0.5;
+  dayAnim = { from:cur, to:target, t:0, dur:2.5 };
+});
+function seaMode(r){ rough=r; seaCalm.classList.toggle('on',!r); seaRough.classList.toggle('on',r); }
+seaCalm.addEventListener('click',()=>seaMode(false));
+seaRough.addEventListener('click',()=>seaMode(true));
+
+function timeVal(){
+  if(dayAnim) return dayAnim.to;
+  return tv;
+}
+function setTime(t){
+  tv=((t%1)+1)%1;
+  dayFactor = 0.5-0.5*Math.cos(TAU*tv);
+}
+
+/* ------------------------------------------------------------------ */
+/* environment application                                             */
+/* ------------------------------------------------------------------ */
+const tmpC = new THREE.Color();
+function setC(col,a){ col.setRGB(a[0],a[1],a[2]); return col; }
+let lastDay = -1;
+
+function updateInstanceColors(d){
+  for(let n=0;n<COUNT;n++){
+    const ki=keyArr[n];
+    const c = mixc(NC[ki], DC[ki], d);
+    const j=jitArr[n];
+    colArr[n*3]=c[0]*j; colArr[n*3+1]=c[1]*j; colArr[n*3+2]=c[2]*j;
+  }
+  voxMesh.instanceColor.needsUpdate = true;
+}
+
+/* azimuth of the key light: it must sit to the left of the viewer while
+   staying far enough from the camera that the shadow map covers the tile */
+function lightDir(d){
+  const elev = lerp(elNight, elNoon, d);
+  /* noon: key light from the screen-left.  midnight: low moon whose glint
+      lands on the water to the right of the tile in the default view */
+  const az   = lerp(315*D2R, 200*D2R, d);
+  return [Math.cos(elev)*Math.cos(az), Math.sin(elev), Math.cos(elev)*Math.sin(az)];
+}
+
+function applyEnvironment(force){
+  const d = dayFactor;
+  if(!(force || Math.abs(d-lastDay)>0.0004)) return;
+  lastDay = d;
+
+  updateInstanceColors(d);
+
+  /* key light (sun by day, low warm moon by night) */
+  const dir = lightDir(d);
+  const dist = lerp(150, 120, d);
+  sun.position.set(sun.target.position.x + dir[0]*dist,
+                   sun.target.position.y + dir[1]*dist,
+                   sun.target.position.z + dir[2]*dist);
+  sun.color.copy(setC(tmpC, envCol('sun',d)));
+  sun.intensity = lerp(2.25, 3.55, d);
+
+  hemi.color.copy(setC(tmpC, envCol('hemSky',d)));
+  hemi.groundColor.copy(setC(tmpC, envCol('hemGnd',d)));
+  hemi.intensity = lerp(1.24, 1.68, d);
+
+  /* sky gradient + stars */
+  const st = envCol('skyTop',d), sb = envCol('skyBot',d);
+  skyMat.uniforms.top.value.setRGB(st[0],st[1],st[2]);
+  skyMat.uniforms.bot.value.setRGB(sb[0],sb[1],sb[2]);
+  starMat.uniforms.opacity.value = clamp(1.0-d*0.82, 0.16, 1.0);
+
+  /* sea */
+  updateSea(d);
+
+  /* clouds */
+  const cl = envCol('clLit',d), cs = envCol('clShd',d);
+  cloudMat.color.copy(tmpC.setRGB(cs[0],cs[1],cs[2]));
+  cloudMat.emissive.copy(tmpC.setRGB(cl[0]*0.62, cl[1]*0.62, cl[2]*0.62));
+
+  /* windows / lantern / lamps */
+  const gc = mixc(GLOW_RGB, GLASS_RGB, d);
+  lampMat.color.copy(tmpC.setRGB(gc[0],gc[1],gc[2]));
+
+  renderer.shadowMap.needsUpdate = true;
+}
+
+/* ------------------------------------------------------------------ */
+/* loop                                                                */
+/* ------------------------------------------------------------------ */
+let lastFrame = performance.now();
+let simT = 0;
+function tick(now){
+  const dt = Math.min(((now||performance.now()) - lastFrame)/1000, 0.1);
+  lastFrame = (now || performance.now());
+  simT += dt;
+
+  if(dayAnim){
+    dayAnim.t += dt/dayAnim.dur;
+    const t = clamp(dayAnim.t,0,1);
+    const e = t<0.5 ? 2*t*t : 1-Math.pow(-2*t+2,2)/2;
+    setTime(lerp(dayAnim.from, dayAnim.to, e));
+    if(t>=1) dayAnim=null;
+  }
+  applyEnvironment(false);
+
+  /* beam + spot */
+  const beamFade = clamp((0.35-dayFactor)/0.35, 0, 1);
+  beamGroup.visible = beamFade>0.001;
+  if(beamGroup.visible){
+    beamMat.opacity = 0.26*beamFade;
+    beamMat.transparent = true;
+    beamMat.color.setScalar(beamFade);
+    beamGroup.position.set(LIGHTHOUSE_POS[0], LIGHTHOUSE_POS[1], LIGHTHOUSE_POS[2]);
+    beamGroup.rotation.y = simT*(TAU/8);
+    glowSprite.material.opacity = 0.35+0.65*beamFade;
+    glowSprite.position.set(LIGHTHOUSE_POS[0],LIGHTHOUSE_POS[1],LIGHTHOUSE_POS[2]);
+    const sd = Math.hypot(N*0.45, N*0.45);   /* reach the far shore */
+    const sa = beamGroup.rotation.y;
+    spot.position.set(LIGHTHOUSE_POS[0],LIGHTHOUSE_POS[1],LIGHTHOUSE_POS[2]);
+    spot.target.position.set(LIGHTHOUSE_POS[0]+Math.sin(sa)*sd, LIGHTHOUSE_POS[1]-Math.tan(15*D2R)*sd,
+                              LIGHTHOUSE_POS[2]+Math.cos(sa)*sd);
+    spot.target.updateMatrixWorld();
+    spot.intensity = 2.4*beamFade;
+  } else { spot.intensity = 0; glowSprite.material.opacity = 0; }
+
+  /* boats */
+  const heave = rough?0.4:0.2, roll = (rough?8:4)*D2R;
+  const ph = simT*(TAU/4);
+  for(const b of boats){
+    const w = ph + b.phase;
+    b.g.position.y = Math.sin(w)*heave;
+    b.g.rotation.z = Math.sin(w*0.9+0.6)*roll;
+    b.g.rotation.x = Math.cos(w*0.7)*roll*0.5;
+    if(b.sail) b.sail.rotation.y = Math.sin(w*0.5)*0.06;
+  }
+
+  /* gulls */
+  const gs = rough?1.7:1.0;
+  for(const g of gulls){
+    const a = g.a0 + simT*g.sp*gs;
+    const cx = LIGHTHOUSE_POS[0], cz = LIGHTHOUSE_POS[2];
+    g.g.position.set(cx+Math.cos(a)*g.r, SLAB_BOT+g.alt + Math.sin(simT*0.5+g.ph)*1.6, cz+Math.sin(a)*g.r);
+    g.g.rotation.y = -a + (g.sp>0?0:Math.PI);
+    const cycle = (simT*0.35*gs + g.ph) % 6.0;
+    const flap = cycle<3.2 ? Math.sin(simT*11*gs + g.ph) : 0.06;
+    g.wl.rotation.x =  flap*0.75;
+    g.wr.rotation.x = -flap*0.75;
+  }
+
+  /* clouds drift */
+  if(rough){
+    for(const c of clouds){ c.userData.ang += 3*D2R*dt*c.userData.sp; placeCloud(c); }
+  }
+
+  /* foam lapping (rough sea pulses harder) */
+  if(FOAM_N){
+    const rate = rough?2.7:1.4, amp = rough?1.0:0.55, ph=foamDummy;
+    for(let i=0;i<FOAM_N;i++){
+      const p=Math.sin(simT*rate + foamPh[i]);
+      ph.position.set(foamCells[i*3], 0.15 + p*0.04, foamCells[i*3+2]);
+      const k=(0.5+0.5*p)*amp;
+      ph.scale.set(0.88+0.16*k, 0.30*(0.7+0.5*k), 0.88+0.16*k);
+      ph.rotation.set(0,0,0); ph.updateMatrix();
+      foam.setMatrixAt(i,ph.matrix);
+    }
+    foam.instanceMatrix.needsUpdate=true;
+    foamMat.opacity = 0.5 + 0.28*((rough?1.0:0.7)*(0.5+0.5*Math.sin(simT*rate*0.8)));
+  }
+
+  /* motes */
+  for(let i=0;i<MOTE_N;i++){
+    const s=moteSeed[i];
+    motePos[i*3]   = s[0] + Math.sin(simT*0.22*s[4]+s[3])*2.2;
+    motePos[i*3+1] = s[1] + Math.sin(simT*0.31*s[4]+s[3]*1.7)*1.4;
+    motePos[i*3+2] = s[2] + Math.cos(simT*0.19*s[4]+s[3]*2.3)*2.2;
+  }
+  moteGeo.attributes.position.needsUpdate = true;
+
+  /* stars follow the camera */
+  stars.position.copy(camera.position);
+
+  controls.update(dt);
+  renderer.render(scene, camera);
+  requestAnimationFrame(tick);
+}
+
+function onResize(){
+  camera.aspect = innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  starMat.uniforms.pxScale.value = Math.min(2, Math.max(1, devicePixelRatio||1));
+}
+addEventListener('resize', onResize);
+onResize();
+applyEnvironment(true);
+requestAnimationFrame(tick);
+
+window.__diorama = { scene, camera, renderer };
+/* development hooks (not part of the scene) */
+window.__dbg = { controls, setTime:(t)=>{tv=((t%1)+1)%1;dayFactor=0.5-0.5*Math.cos(TAU*tv);applyEnvironment(true);},
+  view:(elevDeg,azimDeg,distTiles)=>{
+    const e=elevDeg*D2R, a=azimDeg*D2R, r=N*distTiles;
+    controls.target.set(HALF,2,HALF);
+    camera.position.set(HALF+Math.cos(e)*Math.cos(a)*r, 2+Math.sin(e)*r, HALF+Math.cos(e)*Math.sin(a)*r);
+    controls.update(); applyEnvironment(true);
+  },
+  freeze:()=>{ orbitOn=false; controls.autoRotate=false; btnOrbit.classList.remove('on'); },
+  metrics:()=>{
+    const V3=(x,y,z)=>new THREE.Vector3(x,y,z);
+    const pr=(v)=>{ const p=v.clone().project(camera);
+      return [ +(((p.x+1)/2)*100).toFixed(1), +(((1-p.y)/2)*100).toFixed(1) ]; };
+    camera.updateMatrixWorld(true);
+    const corners={ NW:pr(V3(0,-3,0)), NE:pr(V3(N,-3,0)), SW:pr(V3(0,-3,N)), SE:pr(V3(N,-3,N)) };
+    function rimAt(ndcX){
+      for(let ndcY=1; ndcY>=-1; ndcY-=0.004){
+        const o=camera.position;
+        const dir=V3(ndcX,ndcY,0.5).unproject(camera).sub(o).normalize();
+        if(dir.y>=-1e-4) continue;
+        const t=(-3-o.y)/dir.y;
+        const px=o.x+dir.x*t-HALF, pz=o.z+dir.z*t-HALF;
+        if(Math.hypot(px,pz)<=SEA_R) return { x:+(((ndcX+1)/2)*100).toFixed(1), y:+(((1-ndcY)/2)*100).toFixed(1) };
+      }
+      return null;
+    }
+    const lhTop=pr(V3(LIGHTHOUSE_POS[0],LH_TOP_Y,LIGHTHOUSE_POS[2]));
+    return JSON.stringify({ corners, lhTop,
+      rim:[rimAt(-1),rimAt(-0.5),rimAt(0),rimAt(0.5),rimAt(1)],
+      dist:+(camera.position.distanceTo(controls.target)/N).toFixed(3),
+      elev:+(Math.asin((camera.position.y-controls.target.y)/camera.position.distanceTo(controls.target))*180/Math.PI).toFixed(1),
+      azim:+(Math.atan2(camera.position.z-controls.target.z,camera.position.x-controls.target.x)*180/Math.PI).toFixed(1) });
+  } };
+</script>
+</body>
+</html>
