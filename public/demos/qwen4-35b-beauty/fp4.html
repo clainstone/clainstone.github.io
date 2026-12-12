@@ -1,0 +1,1206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lighthouse Cove — Interactive 3D Voxel Diorama</title>
+<link rel="icon" href="data:,">
+<style>
+  html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#171834;}
+  canvas{display:block;}
+  #ui{
+    position:fixed;left:0;bottom:0;z-index:10;
+    pointer-events:none;
+    padding:0 0 clamp(8px,1.04vw,20px) clamp(10px,1.25vw,24px);
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    user-select:none;
+  }
+  #label{
+    font-size:clamp(7px,0.573vw,11px);
+    letter-spacing:0.3em;text-transform:uppercase;color:#d6c7a1;
+    margin-bottom:clamp(3px,0.42vw,8px);
+  }
+  #title{
+    font-family:Georgia,"Times New Roman","DejaVu Serif",serif;
+    font-weight:700;
+    font-size:clamp(45px,3.54vw,68px);
+    line-height:0.95;color:#ffffff;
+    text-shadow:0 2px 14px rgba(0,0,0,.45);
+    margin-bottom:clamp(4px,0.52vw,10px);
+  }
+  #subtitle{
+    font-size:clamp(9px,0.73vw,14px);
+    color:#c9ccc4;
+    margin-bottom:clamp(7px,0.94vw,18px);
+  }
+  #controls{display:flex;align-items:center;gap:clamp(4px,0.52vw,10px);pointer-events:none;}
+  .pill{
+    pointer-events:auto;
+    height:clamp(27px,2.08vw,40px);
+    padding:0 clamp(7px,0.94vw,18px);
+    border:none;border-radius:999px;
+    background:rgba(20,26,36,.55);
+    color:#e6ebf0;
+    font-size:clamp(9px,0.68vw,13px);
+    font-family:inherit;
+    cursor:pointer;
+    display:inline-flex;align-items:center;gap:0.6em;
+    box-sizing:border-box;
+    border:1px solid transparent;
+    transition:background .25s,border-color .25s;
+    white-space:nowrap;
+  }
+  .pill.active{
+    background:rgba(210,145,90,.3);
+    border:1px solid rgba(230,185,130,.7);
+  }
+  #seaGroup{
+    pointer-events:auto;
+    display:inline-flex;align-items:center;
+    height:clamp(27px,2.08vw,40px);
+    padding:0 clamp(7px,0.94vw,18px);
+    border-radius:999px;
+    background:rgba(20,26,36,.55);
+    box-sizing:border-box;
+    border:1px solid transparent;
+    gap:0.7em;
+  }
+  #seaLabel{
+    font-size:clamp(7px,0.573vw,11px);
+    text-transform:uppercase;letter-spacing:0.2em;color:#9aa3ad;
+  }
+  .seg{
+    pointer-events:auto;
+    border:none;border-radius:999px;background:transparent;
+    color:#e6ebf0;font-size:clamp(9px,0.68vw,13px);font-family:inherit;
+    padding:0.28em 0.85em;cursor:pointer;
+    border:1px solid transparent;box-sizing:border-box;
+  }
+  .seg.sel{background:rgba(175,118,78,.5);border:1px solid #c08a60;}
+</style>
+</head>
+<body>
+<div id="ui">
+  <div id="label">Interactive 3D Voxel Diorama</div>
+  <div id="title">Lighthouse Cove</div>
+  <div id="subtitle">A tiny island harbour built from micro-voxels.</div>
+  <div id="controls">
+    <button class="pill active" id="orbitBtn">Auto-Orbit</button>
+    <button class="pill" id="dnBtn">Night</button>
+    <div id="seaGroup"><span id="seaLabel">Sea</span>
+      <button class="seg sel" id="calmBtn">Calm</button><button class="seg" id="roughBtn">Rough</button>
+    </div>
+  </div>
+</div>
+
+<script type="importmap">{"imports":{"three":"./lib/three.module.js","three/addons/":"./lib/addons/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+/* ============================== basics ============================== */
+const T = 72, SLAB = 3, HH = 44;           // tile size, water slab depth, voxel height budget
+const TW = T;                              // tile width in world units
+
+const renderer = new THREE.WebGLRenderer({ antialias:true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.NoToneMapping;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+
+const camera = new THREE.PerspectiveCamera(58, innerWidth/innerHeight, 0.5, 1200);
+const target = new THREE.Vector3(0, 5, 0);
+{
+  const R = 1.15*TW, el = THREE.MathUtils.degToRad(20), az = Math.PI/4;
+  camera.position.set(
+    target.x + R*Math.cos(el)*Math.sin(az),
+    target.y + R*Math.sin(el),
+    target.z + R*Math.cos(el)*Math.cos(az));
+}
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.copy(target);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.minDistance = 0.6*TW;
+controls.maxDistance = 2.5*TW;
+controls.maxPolarAngle = THREE.MathUtils.degToRad(80);
+controls.autoRotate = true;
+controls.autoRotateSpeed = 2.0;
+
+/* lights — a fixed set, only colour/intensity/position ever change */
+const hemi = new THREE.HemisphereLight(0x9fa8c8, 0x6b5a48, 0.9);
+scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xffd6a8, 1.6);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+sun.shadow.radius = 3;
+sun.shadow.intensity = 0.85;
+const sc = sun.shadow.camera;
+sc.left=-56; sc.right=56; sc.top=56; sc.bottom=-56; sc.near=10; sc.far=420;
+sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 1.1;
+scene.add(sun, sun.target);
+
+/* ============================== rng / noise ============================== */
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;}}
+const rand = mulberry32(20261407);
+function hash2(x,y){let n=(x*374761393+y*668265263)|0;n=Math.imul(n^(n>>>13),1274126177);return((n^(n>>>16))>>>0)/4294967295;}
+function vnoise(x,y){
+  const xi=Math.floor(x),yi=Math.floor(y),xf=x-xi,yf=y-yi;
+  const s=t=>t*t*(3-2*t);
+  const a=hash2(xi,yi),b=hash2(xi+1,yi),c=hash2(xi,yi+1),d=hash2(xi+1,yi+1);
+  return a+(b-a)*s(xf)+(c-a)*s(yf)+(a-b-c+d)*s(xf)*s(yf);
+}
+const lerp=(a,b,t)=>a+(b-a)*t;
+const clamp01=v=>Math.max(0,Math.min(1,v));
+
+/* ============================== colours ============================== */
+const C = {
+  water:0x164a47, sand:0xd58444, soil:0x7c4e47,
+  grass:0x4a492c, olive:0x66633a, bush:0xa29b4f,
+  fRed:0xd83a3a, fOrange:0xe8854f, fPink:0xecc0b0,
+  trunk:0x5a3a28, rock:0x7d6a6a, wood:0x704530, dwood:0x3f2b1c,
+  roofA:0xa8322a, roofB:0x5a3a2a, wall:0xe8d6c0, ochre:0xd9b07a,
+  cream:0xe8d6c0, glow:0xfff0c8,
+  boatA:0xb0392f, boatB:0x3f5734, boatC:0xe8d6c0,
+};
+const treeTones = [0xdd5c38, 0xc6563a, 0xa82f42, 0xd4968b, 0x3f5734, 0x4f6844];
+const treeLights = [0xe88a5a, 0xd97a58, 0xd18884, 0xe4b4a8, 0x5d7a4c, 0x6b8a58];
+
+/* ============================== voxel grid ============================== */
+const occ = new Uint8Array(T*T*HH);
+const voxCol = new Float32Array(T*T*HH*3);
+const vi = (x,y,z)=>(y*T+z)*T+x;
+const _c = new THREE.Color();
+function setVox(x,y,z,hex,jit=0.06){
+  x|=0; y|=0; z|=0;
+  if(x<0||x>=T||y<0||y>=HH||z<0||z>=T) return;
+  const i=vi(x,y,z);
+  occ[i]=1;
+  _c.setHex(hex);
+  const j = jit>0 ? 1+(hash2(x*3+y*7, z*5+y*11)*2-1)*jit : 1;
+  voxCol[i*3]=_c.r*j; voxCol[i*3+1]=_c.g*j; voxCol[i*3+2]=_c.b*j;
+}
+function solid(x,y,z){
+  if(y<0) return true;                    // treat below the slab as solid
+  if(x<0||x>=T||z<0||z>=T||y>=HH) return false;
+  return occ[vi(x,y,z)]===1;
+}
+
+/* ============================== terrain ============================== */
+// cove: half-width profile against z (control points, catmull-rom)
+const covePts=[[34,0],[41,8],[48,14.5],[56,20],[63,19],[72,14.5]];
+function coveHalfWidth(z){
+  if(z<=covePts[0][0]||z>=covePts[covePts.length-1][0]) return 0;
+  for(let i=0;i<covePts.length-1;i++){
+    const [z0,w0]=covePts[i],[z1,w1]=covePts[i+1];
+    if(z>=z0&&z<=z1){
+      const t=(z-z0)/(z1-z0);
+      const wm1=covePts[Math.max(0,i-1)][1], w2=covePts[Math.min(covePts.length-1,i+2)][1];
+      return Math.max(0, 0.5*((2*w0)+(-wm1+w1)*t+(2*wm1-5*w0+4*w1-w2)*t*t+(-wm1+3*w0-3*w1+w2)*t*t*t));
+    }
+  }
+  return 0;
+}
+const COVE_X = 30;
+function inCove(x,z){
+  if(Math.abs(x-COVE_X)<coveHalfWidth(z)) return true;
+  // small western inlet
+  if(z>=10&&z<=30){
+    const cx2=5+2.2*Math.sin(z/5.5);
+    if(Math.abs(x-cx2)<2.6+1.6*Math.sin((z-10)/20*Math.PI)) return true;
+  }
+  return false;
+}
+
+const h = new Int8Array(T*T);            // voxel count of land above the slab top
+const hi=(x,z)=>x*T+z;
+for(let z=0;z<T;z++)for(let x=0;x<T;x++){
+  if(x<1||x>=T-1||z<1||z>=T-1||inCove(x,z)){ h[hi(x,z)]=0; continue; }
+  // rolling meadow 3..6, two octaves; contour-quantised into terraces
+  let v = 4.4 + 2.7*(vnoise(x/6.5+13.7, z/6.5+4.2)-0.5)*2
+              + 2.3*(vnoise(x/3.4+71.3, z/3.4+29.7)-0.5)*2;
+  // gentle rise towards the back-right
+  v += 1.1*Math.exp(-((x-52)*(x-52)+(z-30)*(z-30))/(2*14*14));
+  let hm = 3 + Math.floor(Math.max(0, Math.min(2.999, v-2.999)));
+  // headland hill near (18,18), peak ~11 — contours ring the hill in steps
+  const dh = Math.hypot(x-18, z-18);
+  const hv = 3 + 9.4*Math.exp(-(dh*dh)/(2*11.5*11.5));
+  const hc = 3 + Math.floor(Math.max(0, Math.min(8.999, hv-2.999)));
+  h[hi(x,z)] = Math.max(1, Math.max(hm, hc));
+}
+// beach band: distance from water, steps down 1..3
+const dist = new Int8Array(T*T).fill(120);
+{
+  const q=[];
+  for(let z=0;z<T;z++)for(let x=0;x<T;x++){
+    if(h[hi(x,z)]===0){ dist[hi(x,z)]=0; q.push(x,z); }
+  }
+  for(let qi=0;qi<q.length;qi+=2){
+    const x=q[qi],z=q[qi+1];
+    for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]]){
+      const nx=x+dx,nz=z+dz;
+      if(nx<0||nx>=T||nz<0||nz>=T) continue;
+      if(h[hi(nx,nz)]===0) continue;
+      const nd=dist[hi(x,z)]+1;
+      if(nd<dist[hi(nx,nz)]){ dist[hi(nx,nz)]=nd; q.push(nx,nz); }
+    }
+  }
+}
+for(let z=0;z<T;z++)for(let x=0;x<T;x++){
+  const i=hi(x,z);
+  if(h[i]>0 && dist[i]<=3) h[i]=Math.min(h[i], dist[i]);   // beach steps 1,2,3
+}
+// flatten pads for cottages, lighthouse top, trees
+function flatten(cx,cz,r,hv){
+  for(let z=cz-r;z<=cz+r;z++)for(let x=cx-r;x<=cx+r;x++){
+    if(x<1||x>=T-1||z<1||z>=T-1) continue;
+    if(h[hi(x,z)]===0) continue;
+    if(Math.hypot(x-cx,z-cz)<=r+0.3) h[hi(x,z)]=hv;
+  }
+}
+const cottages=[
+  {x:12,z:50,w:5,d:6,face:'e',roof:C.roofA,wall:C.wall},
+  {x:8, z:61,w:6,d:6,face:'e',roof:C.roofB,wall:C.ochre},
+  {x:54,z:51,w:5,d:7,face:'w',roof:C.roofA,wall:C.wall},
+  {x:58,z:61,w:6,d:6,face:'w',roof:C.roofA,wall:C.wall},
+  {x:47,z:43,w:6,d:6,face:'s',roof:C.roofB,wall:C.ochre},
+  {x:14,z:42,w:5,d:6,face:'s',roof:C.roofA,wall:C.wall},
+];
+for(const c of cottages){
+  const hx=Math.ceil(c.w/2)+1, hz=Math.ceil(c.d/2)+1;
+  flatten(c.x,c.z,Math.max(hx,hz),4);
+}
+flatten(18,18,5,11);   // lighthouse plateau
+
+const paths=[];        // cells painted sand
+function paintPath(x0,z0,x1,z1){
+  const n=Math.ceil(Math.hypot(x1-x0,z1-z0));
+  for(let i=0;i<=n;i++){
+    const x=Math.round(lerp(x0,x1,i/n)), z=Math.round(lerp(z0,z1,i/n));
+    if(x>=0&&x<T&&z>=0&&z<T&&h[hi(x,z)]>0) paths.push([x,z]);
+  }
+}
+paintPath(20,52,50,52); paintPath(14,47,14,52); paintPath(30,44,47,45);
+paintPath(52,56,26,56); paintPath(20,24,34,40); paintPath(34,40,44,50);
+
+/* fill voxels */
+// water slab
+for(let z=0;z<T;z++)for(let x=0;x<T;x++)
+  for(let y=0;y<SLAB;y++) setVox(x,y,z,C.water, 0.02);
+// land columns with strata
+for(let z=0;z<T;z++)for(let x=0;x<T;x++){
+  const hv=h[hi(x,z)];
+  if(hv<=0) continue;
+  const colJit = 1+(hash2(x,z)*2-1)*0.05;      // ±5% per soil column
+  for(let y=0;y<hv;y++){
+    let hex;
+    if(y===0) hex=C.sand;
+    else if(y===hv-1){
+      // surface cube
+      const isPath=paths.some(p=>p[0]===x&&p[1]===z);
+      if(dist[hi(x,z)]<=3 || isPath) hex=C.sand;
+      else{
+        const dh=Math.hypot(x-18,z-18);
+        const rocky = dh<15 && hash2(x*5,z*3)<0.30+0.25*Math.max(0,1-Math.abs(dh-9)/6);
+        if(rocky) hex=C.rock;
+        else if(hash2(x*7+1,z*9+3)<0.25) hex=C.olive;
+        else hex=C.grass;
+      }
+    } else hex=C.soil;
+    setVox(x,SLAB+y,z,hex, hex===C.soil?0:0.06);
+    if(hex===C.soil){
+      const i2=vi(x,SLAB+y,z);
+      voxCol[i2*3]*=colJit; voxCol[i2*3+1]*=colJit; voxCol[i2*3+2]*=colJit;
+    }
+  }
+}
+
+/* ============================== structures ============================== */
+const windowCells=[];   // glowing instanced cells
+const detailBoxes=[];   // {x,y,z,sx,sy,sz,hex} thin details
+function addWindow(x,y,z,s=1){ windowCells.push({x,y,z,s}); }
+function addDetail(x,y,z,sx,sy,sz,hex){ detailBoxes.push({x,y,z,sx,sy,sz,hex}); }
+
+/* --- lighthouse --- */
+{
+  const cx=18, cz=18, base=SLAB+11;   // ground top surface y = SLAB+11-1 ; tower starts y=SLAB+11
+  for(let y=0;y<14;y++){
+    const r=3.5-1.0*(y/13);
+    const band = (y>=4&&y<=5)||(y>=9&&y<=10);
+    for(let dz=-4;dz<=4;dz++)for(let dx=-4;dx<=4;dx++){
+      if(dx*dx+dz*dz<=r*r) setVox(cx+dx, base+y, cz+dz, band?C.roofA:C.wall, 0.04);
+    }
+  }
+  // gallery ring
+  for(let dz=-4;dz<=4;dz++)for(let dx=-4;dx<=4;dx++){
+    const d2=dx*dx+dz*dz;
+    if(d2<=13.7) setVox(cx+dx, base+14, cz+dz, C.roofA, 0.03);
+  }
+  // railing (thin boxes)
+  const rr=3.55, np=14;
+  for(let i=0;i<np;i++){
+    const a=i/np*Math.PI*2;
+    addDetail(cx+Math.cos(a)*rr, base+14.9, cz+Math.sin(a)*rr, 0.16,0.8,0.16, C.dwood);
+  }
+  for(let i=0;i<np;i++){
+    const a0=i/np*Math.PI*2, a1=(i+1)/np*Math.PI*2;
+    const mx=cx+(Math.cos(a0)+Math.cos(a1))/2*rr, mz=cz+(Math.sin(a0)+Math.sin(a1))/2*rr;
+    const len=2*rr*Math.sin((a1-a0)/2);
+    addDetail(mx, base+15.3, mz, Math.abs(Math.cos((a0+a1)/2))>0? len:0.14, 0.14,
+      Math.abs(Math.sin((a0+a1)/2))>0? len:0.14, C.dwood);
+  }
+  // lantern room 3x3x3: corner posts + glass
+  for(let y=0;y<3;y++)for(const [dx,dz] of [[-1,-1],[-1,1],[1,-1],[1,1]])
+    setVox(cx+dx, base+15+y, cz+dz, C.dwood, 0.03);
+  for(let y=0;y<3;y++){
+    addWindow(cx,   base+15+y, cz-1);
+    addWindow(cx,   base+15+y, cz+1);
+    addWindow(cx-1, base+15+y, cz);
+    addWindow(cx+1, base+15+y, cz);
+  }
+  addWindow(cx, base+15.5, cz, 0.55);   // glowing core
+  // stepped terracotta cap
+  for(let dz=-1;dz<=1;dz++)for(let dx=-1;dx<=1;dx++) setVox(cx+dx, base+18, cz+dz, C.roofA, 0.03);
+  setVox(cx, base+19, cz, C.roofA, 0.02);
+  setVox(cx, base+20, cz, C.dwood, 0.02);
+}
+const lanternY = SLAB+11+15.5;
+
+/* --- cottages --- */
+for(const c of cottages){
+  const py = SLAB+4;            // pad top surface at y = SLAB+4-1 ; walls start SLAB+4
+  const wide = c.w, deep = c.d;
+  const x0=c.x-Math.floor(wide/2), z0=c.z-Math.floor(deep/2);
+  const long = Math.max(wide,deep);
+  // windows: two per long side at height +3, door centred on facing side
+  for(let y=0;y<4;y++){
+    for(let a=0;a<wide;a++)for(let b=0;b<deep;b++){
+      const per = (a===0||a===wide-1||b===0||b===deep-1);
+      const ring2 = (a===1||a===wide-2||b===1||b===deep-2);
+      if(!per && !(ring2 && y<3)) continue;
+      const wx=x0+a, wz=z0+b, wy=py+y;
+      let skip=false;
+      if(y===3){
+        // windows on long walls
+        if(wide>=deep){ if(b===0||b===deep-1){ if(a===Math.floor(wide/2)-1||a===Math.floor(wide/2)+1){ skip=true; addWindow(wx,wy,wz,0.96);} } }
+        else { if(a===0||a===wide-1){ if(b===Math.floor(deep/2)-1||b===Math.floor(deep/2)+1){ skip=true; addWindow(wx,wy,wz,0.96);} } }
+      }
+      if(skip) continue;
+      setVox(wx,wy,wz, c.wall, 0.04);
+    }
+  }
+  // door: front face centre, 1 wide 2 high, dark
+  {
+    if(c.face==='e'||c.face==='w'){
+      setVox(c.face==='e'?x0+wide-1:x0, py, c.z, C.dwood, 0.02);
+      setVox(c.face==='e'?x0+wide-1:x0, py+1, c.z, C.dwood, 0.02);
+    } else {
+      setVox(c.x, py, c.face==='s'?z0+deep-1:z0, C.dwood, 0.02);
+      setVox(c.x, py+1, c.face==='s'?z0+deep-1:z0, C.dwood, 0.02);
+    }
+  }
+  // stepped gable roof, 3 high, along the long axis
+  const roofY=py+4;
+  for(let lvl=0;lvl<3;lvl++){
+    const shrink=lvl;
+    for(let a=0;a<wide;a++)for(let b=0;b<deep;b++){
+      const alongA = wide>=deep;
+      const la = alongA? a : b;
+      if(la<shrink || la>=(alongA?wide:deep)-shrink) continue;
+      const wx=x0+a, wz=z0+b, wy=roofY+lvl;
+      setVox(wx,wy,wz,c.roof,0.05);
+    }
+  }
+  // chimney
+  setVox(x0+wide-2, roofY+3, z0+1, C.rock, 0.03);
+  setVox(x0+wide-2, roofY+4, z0+1, C.rock, 0.03);
+}
+
+/* --- pier --- */
+{
+  const pz=56;
+  for(let x=50;x>=38;x--){
+    const plank = (x%2===0)? C.wood : 0x654026;
+    setVox(x,4,pz,plank,0.05);
+    setVox(x,4,pz+1,plank,0.05);
+    if((x-38)%2===0){
+      setVox(x,3,pz,C.dwood,0.02);
+      setVox(x,3,pz+1,C.dwood,0.02);
+    }
+  }
+  // T-platform and mooring posts at the end
+  for(let z=pz-1;z<=pz+2;z++){ setVox(37,4,z,(z%2)?C.wood:0x654026,0.05); setVox(36,3,z,C.dwood,0.02); }
+  setVox(35,3,pz,C.dwood,0.02);
+  setVox(35,4,pz,C.wood,0.03);
+  // lamp post at the end
+  for(let y=5;y<=7;y++) setVox(38,y,pz,C.dwood,0.02);
+  addWindow(38,8,pz,0.8);
+  setVox(38,9,pz,C.dwood,0.02); // lamp hood
+}
+
+/* --- rocks around the headland foot --- */
+{
+  let placed=0, guard=0;
+  while(placed<64 && guard++<900){
+    const a=rand()*Math.PI*2, r=9+rand()*7;
+    const x=Math.round(18+Math.cos(a)*r), z=Math.round(18+Math.sin(a)*r);
+    if(x<1||x>=T-1||z<1||z>=T-1||h[hi(x,z)]===0) continue;
+    const y=SLAB+h[hi(x,z)];
+    setVox(x,y,z,C.rock,0.08);
+    if(rand()<0.5){ setVox(x+(rand()<0.5?1:-1),y,z,C.rock,0.08); placed++; }
+    if(rand()<0.4){ setVox(x,y+1,z,C.rock,0.08); }
+    placed++;
+  }
+}
+
+/* --- trees --- */
+function tree(cx,cz){
+  const gy=SLAB+h[hi(cx,cz)];
+  const th=2+Math.floor(rand()*2);          // trunk 2-3
+  for(let y=0;y<th;y++) setVox(cx,gy+y,cz,C.trunk,0.05);
+  if(rand()<0.4) setVox(cx+(rand()<0.5?1:-1),gy,cz,C.trunk,0.05);
+  const ti=Math.floor(rand()*treeTones.length);
+  let base=treeTones[ti], light=treeLights[ti];
+  if(base===0xa82f42) light=0xd18884;
+  const mixP=0.2+rand()*0.1;
+  const blobs=2+(rand()<0.6?1:0);
+  const top=gy+th;
+  for(let b=0;b<blobs;b++){
+    const bx=cx+(b===0?0:Math.round((rand()*2-1)*2.4));
+    const bz=cz+(b===0?0:Math.round((rand()*2-1)*2.4));
+    const by=top+(b===0?1:1+Math.floor(rand()*2));
+    const r=3.1+rand()*1.4;
+    for(let dz=-5;dz<=5;dz++)for(let dx=-5;dx<=5;dx++)for(let dy=-5;dy<=5;dy++){
+      const d2=dx*dx+dz*dz+dy*dy;
+      if(d2>r*r) continue;
+      // skip some surface cubes
+      if(d2>(r-1.25)*(r-1.25) && rand()<0.06) continue;
+      const hex = rand()<mixP? light : base;
+      setVox(bx+dx,by+dy,bz+dz,hex,0.06);
+    }
+  }
+}
+const treeSpots=[[52,20],[58,29],[63,17],[56,40],[64,44],[34,26],[44,22],[58,36],[26,7],[8,33],[36,12],[66,33],[59,9],[66,55],[20,30],[56,46]];
+
+for(const [tx,tz] of treeSpots){
+  if(h[hi(tx,tz)]>0) flatten(tx,tz,1,h[hi(tx,tz)]);
+  if(h[hi(tx,tz)]>0) tree(tx,tz);
+}
+
+/* --- pebbles and boulders: beach scatter + rocky ridge on the west slope --- */
+{
+  let n=0, guard=0;
+  while(n<1200 && guard++<14000){
+    const x=1+Math.floor(rand()*(T-2)), z=1+Math.floor(rand()*(T-2));
+    const i=hi(x,z);
+    if(h[i]===0) continue;
+    const beach=dist[i]<=3;
+    if(!beach && hash2(x*23,z*29)>0.25) continue;
+    if(rand()<0.75){
+      setVox(x,SLAB+h[i],z,C.rock,0.09);
+      if(rand()<0.3) setVox(x+(rand()<0.5?1:-1),SLAB+h[i],z,C.rock,0.09);
+      n+=2;
+    }
+  }
+  // rocky outcrop ridge along the west shoulder
+  for(let z=26;z<=56;z++){
+    const xr=Math.round(7+3*Math.sin(z/7));
+    if(h[hi(xr,z)]>0){
+      setVox(xr,SLAB+h[hi(xr,z)],z,C.rock,0.08);
+      if(hash2(z,5)<0.6) setVox(xr,SLAB+h[hi(xr,z)]+1,z,C.rock,0.08);
+      if(h[hi(xr+1,z)]>0 && hash2(z,9)<0.5) setVox(xr+1,SLAB+h[hi(xr+1,z)],z,C.rock,0.08);
+    }
+  }
+  // quay stones edging the village shore
+  for(let z=40;z<=66;z++)for(let x=1;x<T-1;x++){
+    if(h[hi(x,z)]>0 && dist[hi(x,z)]===4 && hash2(x*41,z*43)<0.22){
+      setVox(x,SLAB+h[hi(x,z)],z,C.rock,0.08);
+    }
+  }
+}
+
+/* --- low garden walls terracing the cottages --- */
+for(const c of cottages){
+  const x0=c.x-Math.floor(c.w/2)-1, z0=c.z-Math.floor(c.d/2)-1;
+  for(let a=0;a<c.w+2;a++)for(let b=0;b<c.d+2;b++){
+    if(a!==0&&a!==c.w+1&&b!==0&&b!==c.d+1) continue;
+    const x=x0+a, z=z0+b;
+    if(x<1||x>=T-1||z<1||z>=T-1) continue;
+    const i=hi(x,z);
+    if(h[i]===0) continue;
+    if(hash2(x*31,z*37)<0.72) setVox(x,SLAB+h[i],z, hash2(x,z)<0.5?C.rock:C.soil, 0.07);
+  }
+}
+
+/* --- keeper's cottage under the lighthouse --- */
+{
+  flatten(25,13,2,10);
+  const py=SLAB+10;
+  for(let y=0;y<3;y++)
+    for(let a=0;a<4;a++)for(let b=0;b<3;b++){
+      if(a!==0&&a!==3&&b!==0&&b!==2) continue;
+      const wx=24+a, wz=12+b;
+      if(y===1 && a===1 && b===2){ addWindow(wx,py+y,wz,0.96); continue; }
+      setVox(wx,py+y,wz, y===0?C.rock:C.wall, 0.05);
+    }
+  for(let a=0;a<4;a++)for(let b=0;b<3;b++){
+    setVox(24+a,py+3,12+b, C.roofB, 0.05);
+    if(a>0&&a<3) setVox(24+a,py+4,12+b, C.roofB, 0.05);
+  }
+  setVox(26,py+5,12,C.rock,0.04);
+}
+
+/* --- scree rubble at the feet of terrace steps --- */
+{
+  const cp=Int8Array.from(h);
+  for(let z=2;z<T-2;z++)for(let x=2;x<T-2;x++){
+    const i=hi(x,z);
+    if(cp[i]<=0||cp[i]<3) continue;
+    let low=null;
+    for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]){
+      if(cp[hi(x+dx,z+dz)]>0 && cp[hi(x+dx,z+dz)]<=cp[i]-2){ low=[x+dx,z+dz]; break; }
+    }
+    if(low && hash2(x*29+11,z*31+7)<0.34){
+      setVox(low[0],SLAB+cp[low[1]],low[1],C.rock,0.08);
+      if(hash2(x,z*3)<0.35) setVox(low[0]+(hash2(x,2)<0.5?1:-1),SLAB+cp[low[1]],low[1],C.rock,0.08);
+    }
+  }
+}
+
+/* --- cobbled plaza at the pier head and village greens --- */
+for(const [px,pz,pw,pd] of [[46,54,6,5],[11,48,6,4],[24,52,5,3]]){
+  for(let z=pz;z<pz+pd;z++)for(let x=px;x<px+pw;x++){
+    if(h[hi(x,z)]>0 && hash2(x*37,z*41)<0.7)
+      setVox(x,SLAB+h[hi(x,z)],z, hash2(x,z)<0.5?C.rock:0x8f7a68, 0.07);
+  }
+}
+
+/* --- stone kerb around the lighthouse plateau --- */
+for(let a=0;a<26;a++){
+  const ang=a/26*Math.PI*2;
+  const x=Math.round(18+Math.cos(ang)*5.2), z=Math.round(18+Math.sin(ang)*5.2);
+  if(h[hi(x,z)]>0) setVox(x,SLAB+h[hi(x,z)],z,C.rock,0.06);
+}
+/* --- sand dune mounds along the beaches --- */
+for(let z=1;z<T-1;z++)for(let x=1;x<T-1;x++){
+  const i=hi(x,z);
+  if(h[i]>0 && dist[i]===2 && hash2(x*19+3,z*23+5)<0.4) setVox(x,SLAB+h[i],z,C.sand,0.05);
+}
+/* --- sea wall along the village waterfront --- */
+for(let z=1;z<T-1;z++)for(let x=1;x<T-1;x++){
+  const i=hi(x,z);
+  if(h[i]<=2 && dist[i]===2 && hash2(x*59+3,z*61+5)<0.75){
+    setVox(x,SLAB+h[i],z, hash2(x,z)<0.5?C.rock:C.soil, 0.07);
+    if(hash2(x,z*7)<0.45) setVox(x,SLAB+h[i]+1,z,C.rock,0.07);
+  }
+}
+
+/* --- rock islet with a tiny beacon in the west inlet --- */
+{
+  const ix=6, iz=20;
+  for(const [dx,dz] of [[0,0],[1,0],[0,1],[-1,0],[0,-1],[1,1]]){
+    if(h[hi(ix+dx,iz+dz)]===0){
+      setVox(ix+dx,3,iz+dz,C.rock,0.08);
+      if(hash2(dx, dz)<0.5) setVox(ix+dx,4,iz+dz,C.rock,0.08);
+    }
+  }
+  setVox(ix,4,iz,C.rock,0.05);
+  setVox(ix,5,iz,C.dwood,0.03);
+  addWindow(ix,6,iz,0.7);
+}
+
+/* --- stone terrace walls stepping down to the cove --- */
+for(let z=38;z<=66;z++){
+  for(const side of [-1,1]){
+    const edge=Math.round(COVE_X+side*(coveHalfWidth(z)+1));
+    for(let k=1;k<=3;k++){
+      const x=edge+side*k;
+      const i=hi(x,z);
+      if(h[i]>0 && dist[i]>=4 && hash2(x*47,z*53)<0.55){
+        setVox(x,SLAB+h[i],z, hash2(x,z)<0.6?C.rock:C.soil, 0.07);
+        if(hash2(x+9,z)<0.4) setVox(x,SLAB+h[i]+1,z,C.rock,0.07);
+      }
+    }
+  }
+}
+
+/* --- stilted boathouse and fishing platform over the cove --- */
+{
+  // platform on posts over the water at the cove's east shore
+  for(let x=44;x<=49;x++)for(let z=57;z<=60;z++){
+    if(h[hi(x,z)]===0){
+      setVox(x,4,z,(x+z)%2?C.wood:0x654026,0.05);
+      if((x+z)%2===0) setVox(x,3,z,C.dwood,0.02);
+    }
+  }
+  // boathouse: four posts, boxy hut with a lit window
+  const bx=46, bz=58;
+  for(const [dx,dz] of [[0,0],[2,0],[0,2],[2,2]]) setVox(bx+dx,3,bz+dz,C.dwood,0.02);
+  for(let y=4;y<=6;y++)for(let a=0;a<3;a++)for(let b=0;b<3;b++){
+    if(a!==0&&a!==2&&b!==0&&b!==2) continue;
+    if(y===5 && a===1 && b===0){ addWindow(bx+1,5,bz,0.96); continue; }
+    setVox(bx+a,y,bz+b, C.wood, 0.05);
+  }
+  for(let a=0;a<3;a++)for(let b=0;b<3;b++) setVox(bx+a,7,bz+b, C.roofB, 0.05);
+  setVox(bx+1,8,bz+1,C.roofB,0.04);
+  // a rowing skiff drawn up on the platform
+  setVox(48,5,59,C.boatA,0.04);
+  setVox(49,5,59,C.boatA,0.04);
+  setVox(48,5,60,C.boatA,0.04);
+  setVox(49,5,60,C.boatA,0.04);
+}
+
+/* --- a little jetty and crates on the west shore --- */
+{
+  for(let z=30;z<=36;z++){ setVox(3,4,z,C.wood,0.05); setVox(2,3,z,C.dwood,0.02); }
+  setVox(2,5,35,C.wood,0.04);
+  setVox(4,4,30,C.dwood,0.04);
+  setVox(5,4,31,C.wood,0.04);
+  setVox(5,5,31,C.dwood,0.04);
+}
+
+/* --- hedges edging the village paths --- */
+for(let x=21;x<=49;x+=2){ if(hash2(x,77)<0.6){ const z=51; if(h[hi(x,z)]>0) setVox(x,SLAB+h[hi(x,z)],z,C.bush,0.08); } }
+for(let z=45;z<=55;z+=2){ if(hash2(z,88)<0.55){ const x=49; if(h[hi(x,z)]>0) setVox(x,SLAB+h[hi(x,z)],z,C.bush,0.08); } }
+for(let x=13;x<=19;x++){ const z=46; if(h[hi(x,z)]>0) setVox(x,SLAB+h[hi(x,z)],z,C.bush,0.08); }
+for(let x=30;x<=46;x+=2){ if(hash2(x,99)<0.5){ const z=53; if(h[hi(x,z)]>0) setVox(x,SLAB+h[hi(x,z)],z,C.bush,0.08); } }
+
+/* --- stepped stone stair from the village up to the lighthouse --- */
+{
+  const pts=[[16,40],[13,34],[11,28],[12,23],[15,20]];
+  for(let s=0;s<pts.length-1;s++){
+    const [x0,z0]=pts[s],[x1,z1]=pts[s+1];
+    const n=Math.ceil(Math.hypot(x1-x0,z1-z0));
+    for(let i=0;i<=n;i++){
+      const x=Math.round(lerp(x0,x1,i/n)), z=Math.round(lerp(z0,z1,i/n));
+      if(h[hi(x,z)]<=0) continue;
+      const y=SLAB+h[hi(x,z)];
+      setVox(x,y,z,C.sand,0.05);
+      // retaining wall on the downhill side
+      const dx=Math.sign(z1-z0)||1;
+      const wx=x+ (Math.abs(x1-x0)>Math.abs(z1-z0)?0:1), wz=z+(Math.abs(x1-x0)>Math.abs(z1-z0)?1:0);
+      if(h[hi(wx,wz)]>0 && h[hi(wx,wz)]<h[hi(x,z)]){
+        setVox(wx,SLAB+h[hi(wx,wz)],wz,C.rock,0.07);
+        if(h[hi(wx,wz)]<h[hi(x,z)]-1) setVox(wx,SLAB+h[hi(wx,wz)]+1,wz,C.rock,0.07);
+      }
+      void dx;
+    }
+  }
+}
+
+/* --- kitchen gardens: neat rows of crops behind the cottages --- */
+{
+  const rows=[[6,45,6],[6,58,5],[57,45,5],[52,63,6]];
+  for(const [gx,gz,len] of rows){
+    for(let r=0;r<3;r++)for(let c2=0;c2<len;c2++){
+      const x=gx+c2, z=gz+r;
+      if(h[hi(x,z)]>0 && hash2(x*13,z*17)<0.8){
+        setVox(x,SLAB+h[hi(x,z)],z, hash2(x,z)<0.5?C.bush:0x8a7a3a, 0.08);
+      }
+    }
+  }
+}
+
+/* --- bushes and flowers on meadow cells --- */
+for(let z=1;z<T-1;z++)for(let x=1;x<T-1;x++){
+  const i=hi(x,z);
+  if(h[i]<3||dist[i]<=3) continue;
+  if(hash2(x*11+5,z*13+2)>0.15) continue;
+  // avoid overlapping buildings roughly
+  let near=false;
+  for(const c of cottages) if(Math.abs(x-c.x)<5&&Math.abs(z-c.z)<5) near=true;
+  if(Math.hypot(x-18,z-18)<6) near=true;
+  if(near) continue;
+  const y=SLAB+h[i];
+  if(rand()<0.6) setVox(x,y,z,C.bush,0.07);
+  else{
+    const r3=rand();
+    setVox(x,y,z, r3<0.4?C.fRed: r3<0.7?C.fOrange:C.fPink, 0.06);
+  }
+}
+
+/* ============================== emit surface only ============================== */
+const emitted=[];
+for(let y=0;y<HH;y++)for(let z=0;z<T;z++)for(let x=0;x<T;x++){
+  const i=vi(x,y,z);
+  if(!occ[i]) continue;
+  if(solid(x+1,y,z)&&solid(x-1,y,z)&&solid(x,y+1,z)&&solid(x,y-1,z)&&solid(x,y,z+1)&&solid(x,y,z-1)) continue;
+  emitted.push([x,y,z,voxCol[i*3],voxCol[i*3+1],voxCol[i*3+2]]);
+}
+{
+  const g=new THREE.BoxGeometry(1,1,1);
+  const m=new THREE.MeshLambertMaterial({color:0xffffff});
+  const im=new THREE.InstancedMesh(g,m,emitted.length);
+  const M=new THREE.Matrix4(), col=new THREE.Color();
+  for(let i=0;i<emitted.length;i++){
+    const e=emitted[i];
+    M.makeTranslation(e[0]-T/2+0.5, e[1]+0.5, e[2]-T/2+0.5);
+    im.setMatrixAt(i,M);
+    im.setColorAt(i,col.setRGB(e[3],e[4],e[5]));
+  }
+  im.castShadow=true; im.receiveShadow=true;
+  scene.add(im);
+  console.info('Lighthouse Cove static voxels:', emitted.length);
+}
+
+/* --- glowing windows / lantern glass / lamps: one instanced mesh --- */
+const winMat=new THREE.MeshBasicMaterial({color:0x2b3038});
+{
+  const im=new THREE.InstancedMesh(new THREE.BoxGeometry(1,1,1), winMat, windowCells.length);
+  const M=new THREE.Matrix4();
+  windowCells.forEach((w,i)=>{
+    M.makeScale(w.s,w.s,w.s);
+    M.setPosition(w.x-T/2+0.5, w.y+0.5, w.z-T/2+0.5);
+    im.setMatrixAt(i,M);
+  });
+  scene.add(im);
+}
+
+/* --- thin detail boxes (railings etc) --- */
+if(detailBoxes.length){
+  const im=new THREE.InstancedMesh(new THREE.BoxGeometry(1,1,1),
+    new THREE.MeshLambertMaterial({color:0xffffff}), detailBoxes.length);
+  const M=new THREE.Matrix4(), col=new THREE.Color();
+  detailBoxes.forEach((d,i)=>{
+    M.makeScale(d.sx,d.sy,d.sz);
+    M.setPosition(d.x-T/2+0.5, d.y, d.z-T/2+0.5);
+    im.setMatrixAt(i,M);
+    im.setColorAt(i,col.setHex(d.hex));
+  });
+  im.castShadow=true;
+  scene.add(im);
+}
+
+/* ============================== sea disc ============================== */
+const seaR = 1.7*TW;
+const seaGeo = new THREE.RingGeometry(0.001, seaR, 96, 8);
+seaGeo.rotateX(-Math.PI/2);
+const seaMat = new THREE.MeshPhongMaterial({vertexColors:true, shininess:12, specular:0x6a625a});
+{
+  const pos=seaGeo.attributes.position;
+  seaGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(pos.count*3),3));
+}
+const sea=new THREE.Mesh(seaGeo,seaMat);
+sea.position.y=0.02;
+sea.receiveShadow=true;
+scene.add(sea);
+function updateSea(day){
+  const inner=new THREE.Color().lerpColors(new THREE.Color(0x474e4c), new THREE.Color(0x4a675b), day);
+  const rim=new THREE.Color().lerpColors(new THREE.Color(0x836858), new THREE.Color(0x888a74), day);
+  const pos=seaGeo.attributes.position, col=seaGeo.attributes.color;
+  for(let i=0;i<pos.count;i++){
+    const r=Math.hypot(pos.getX(i),pos.getZ(i));
+    const t=clamp01((r-1.1*TW)/(seaR-1.1*TW));
+    const tt=Math.pow(t*t*(3-2*t),1.6);
+    let cr=lerp(inner.r,rim.r,tt), cg=lerp(inner.g,rim.g,tt), cb=lerp(inner.b,rim.b,tt);
+    // baked broad peach glint where the low moon lies (default view: right of the tile)
+    const night=1-day;
+    if(night>0.02 && r>8){
+      const az=Math.atan2(pos.getZ(i),pos.getX(i));
+      let da=az-(-Math.PI/4);
+      da=Math.atan2(Math.sin(da),Math.cos(da));
+      const g=Math.exp(-(da*da)/(2*0.5*0.5))*Math.exp(-Math.pow((r-80)/50,2))*night;
+      cr=lerp(cr,0.757,g*0.72); cg=lerp(cg,0.588,g*0.72); cb=lerp(cb,0.463,g*0.72);
+      const pk=Math.pow(g,2.0)*0.85;
+      cr=lerp(cr,0.961,pk); cg=lerp(cg,0.839,pk); cb=lerp(cb,0.792,pk);
+    }
+    col.setXYZ(i, cr, cg, cb);
+  }
+  col.needsUpdate=true;
+}
+
+/* ============================== sky, stars, clouds, motes ============================== */
+const skyCanvas=document.createElement('canvas');
+skyCanvas.width=2; skyCanvas.height=256;
+const skyCtx=skyCanvas.getContext('2d');
+const skyTex=new THREE.CanvasTexture(skyCanvas);
+skyTex.colorSpace=THREE.SRGBColorSpace;
+scene.background=skyTex;
+function updateSky(day){
+  const top=new THREE.Color().lerpColors(new THREE.Color(0x171834), new THREE.Color(0x121631), day);
+  const bot=new THREE.Color().lerpColors(new THREE.Color(0x422e57), new THREE.Color(0x3a3766), day);
+  const g=skyCtx.createLinearGradient(0,0,0,256);
+  g.addColorStop(0,'#'+top.getHexString());
+  g.addColorStop(0.62,'#'+bot.getHexString());
+  g.addColorStop(1,'#'+bot.getHexString());
+  skyCtx.fillStyle=g; skyCtx.fillRect(0,0,2,256);
+  skyTex.needsUpdate=true;
+}
+
+/* stars */
+let starMat;
+{
+  const n=150, p=new Float32Array(n*3), c=new Float32Array(n*3);
+  const col=new THREE.Color();
+  for(let i=0;i<n;i++){
+    const az=rand()*Math.PI*2, el=THREE.MathUtils.degToRad(1.2+rand()*7.5), d=280+rand()*90;
+    p[i*3]=Math.cos(az)*Math.cos(el)*d;
+    p[i*3+1]=Math.sin(el)*d+28;
+    p[i*3+2]=Math.sin(az)*Math.cos(el)*d;
+    const warm=rand()<0.5;
+    col.setHSL(warm?0.08:0.6, 0.35, 0.85);
+    c[i*3]=col.r; c[i*3+1]=col.g; c[i*3+2]=col.b;
+  }
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.BufferAttribute(p,3));
+  g.setAttribute('color',new THREE.BufferAttribute(c,3));
+  starMat=new THREE.PointsMaterial({size:2,sizeAttenuation:false,vertexColors:true,transparent:true,opacity:1,depthWrite:false});
+  scene.add(new THREE.Points(g,starMat));
+}
+function resizeStars(){ if(starMat) starMat.size=Math.max(1,1.6*renderer.domElement.height/720); }
+resizeStars();
+
+/* soft round sprite texture (motes + lantern glow) */
+function makeSprite(){
+  const c=document.createElement('canvas'); c.width=c.height=64;
+  const x=c.getContext('2d');
+  const g=x.createRadialGradient(32,32,2,32,32,30);
+  g.addColorStop(0,'rgba(255,244,224,1)');
+  g.addColorStop(0.5,'rgba(255,238,210,0.45)');
+  g.addColorStop(1,'rgba(255,238,210,0)');
+  x.fillStyle=g; x.fillRect(0,0,64,64);
+  const t=new THREE.CanvasTexture(c); t.colorSpace=THREE.SRGBColorSpace;
+  return t;
+}
+const softTex=makeSprite();
+
+/* clouds */
+const cloudMat=new THREE.MeshLambertMaterial({color:0xd8b49c});
+const clouds=[];   // {angle, r, y, cubes:[{x,y,z}]}
+{
+  for(let i=0;i<6;i++){
+    const ang=(i/6)*Math.PI*2 + rand()*0.7;
+    const r=185+rand()*40;
+    const y=46+rand()*18;
+    const cubes=[];
+    const bw=5+Math.floor(rand()*3);
+    for(let b=0;b<bw;b++) cubes.push({x:b-(bw-1)/2, y:0, z:(rand()<0.5?0:0.5)});
+    const lw=3+Math.floor(rand()*2);
+    const lx=Math.round((rand()*2-1)*1.5);
+    for(let b=0;b<lw;b++) cubes.push({x:lx+b-(lw-1)/2, y:1, z:0});
+    if(rand()<0.5){
+      const tw=2;
+      const tx=lx-0.5;
+      for(let b=0;b<tw;b++) cubes.push({x:tx+b, y:2, z:0});
+    }
+    clouds.push({angle:ang,r,y,cubes});
+  }
+}
+const cloudGeo=new THREE.BoxGeometry(2.7,1.2,2.7);
+let cloudIM=null;
+{
+  let n=0; for(const c of clouds) n+=c.cubes.length;
+  cloudIM=new THREE.InstancedMesh(cloudGeo,cloudMat,n);
+  cloudIM.frustumCulled=false;
+  scene.add(cloudIM);
+}
+const _cm=new THREE.Matrix4(), _cq=new THREE.Quaternion(), _ce=new THREE.Euler(), _cs=new THREE.Vector3(1,1,1), _cp=new THREE.Vector3();
+function updateClouds(){
+  let i=0;
+  for(const c of clouds){
+    const ca=Math.cos(c.angle), sa=Math.sin(c.angle);
+    for(const b of c.cubes){
+      const wx=ca*c.r + (-sa)*b.x*1.0 + ca*b.z*0.9;
+      const wz=sa*c.r + ( ca)*b.x*1.0 + sa*b.z*0.9;
+      _ce.set(0,-c.angle,0); _cq.setFromEuler(_ce);
+      _cp.set(wx, c.y+b.y*1.2, wz);
+      _cm.compose(_cp,_cq,_cs);
+      cloudIM.setMatrixAt(i++,_cm);
+    }
+  }
+  cloudIM.instanceMatrix.needsUpdate=true;
+}
+
+/* motes */
+let moteGeo, motePts;
+{
+  const n=60;
+  moteGeo=new THREE.BufferGeometry();
+  const p=new Float32Array(n*3);
+  for(let i=0;i<n;i++){
+    p[i*3]=(rand()*2-1)*52; p[i*3+1]=4+rand()*30; p[i*3+2]=(rand()*2-1)*52;
+  }
+  moteGeo.setAttribute('position',new THREE.BufferAttribute(p,3));
+  const m=new THREE.PointsMaterial({size:0.85,map:softTex,transparent:true,depthWrite:false,
+    blending:THREE.AdditiveBlending,color:0xfff3dd,opacity:0.65,sizeAttenuation:true});
+  motePts=new THREE.Points(moteGeo,m);
+  motePts.frustumCulled=false;
+  scene.add(motePts);
+}
+const moteVel=[];
+for(let i=0;i<60;i++) moteVel.push({x:(rand()-0.5)*0.7,y:(rand()-0.5)*0.25,z:(rand()-0.5)*0.7,ph:rand()*6.28});
+
+/* ============================== beam + spot ============================== */
+const beamGroup=new THREE.Group();
+const beamMat=new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,opacity:0,
+  blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.FrontSide});
+{
+  const L=1.2*TW;
+  function cone(){
+    const g=new THREE.ConeGeometry(6,L,20,1,true);
+    g.rotateX(Math.PI/2);        // apex towards +z
+    g.translate(0,0,-L/2);       // apex at origin, opening towards -z
+    const pos=g.attributes.position;
+    const cols=new Float32Array(pos.count*3);
+    const near=new THREE.Color(0xfff0c8).multiplyScalar(0.35);
+    for(let i=0;i<pos.count;i++){
+      const t=clamp01(-pos.getZ(i)/L);
+      const f=Math.pow(1-t,2.0);
+      cols[i*3]=near.r*f; cols[i*3+1]=near.g*f; cols[i*3+2]=near.b*f;
+    }
+    g.setAttribute('color',new THREE.BufferAttribute(cols,3));
+    return new THREE.Mesh(g,beamMat);
+  }
+  const b1=cone(), b2=cone();
+  b2.rotation.y=Math.PI;
+  beamGroup.add(b1,b2);
+  const glow=new THREE.Sprite(new THREE.SpriteMaterial({map:softTex,color:0xfff0c8,transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending}));
+  glow.scale.set(3.5,3.5,1);
+  beamGroup.add(glow);
+  scene.add(beamGroup);
+}
+const spot=new THREE.SpotLight(0xfff0c8, 0, 0, 0.38, 0.6, 0);
+spot.castShadow=false;
+scene.add(spot, spot.target);
+
+/* ============================== boats ============================== */
+const boats=[];
+function boat(hex, withSail){
+  const g=new THREE.Group();
+  const mat=new THREE.MeshLambertMaterial({color:hex});
+  const rimMat=new THREE.MeshLambertMaterial({color:C.wood});
+  const hull=new THREE.Mesh(new THREE.BoxGeometry(7,1,3),mat); hull.position.y=0.5; hull.castShadow=true;
+  g.add(hull);
+  const mk=(w,d,x,z)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,0.55,d),rimMat);m.position.set(x,1.25,z);m.castShadow=true;g.add(m);};
+  mk(7,0.4,0,1.35); mk(7,0.4,0,-1.35); mk(0.4,2.3,3.35,0); mk(0.4,2.3,-3.35,0);
+  const bench=new THREE.Mesh(new THREE.BoxGeometry(0.5,0.4,2.3),rimMat); bench.position.set(0.5,1.1,0); g.add(bench);
+  if(withSail){
+    const mast=new THREE.Mesh(new THREE.BoxGeometry(0.18,5.2,0.18),new THREE.MeshLambertMaterial({color:C.dwood}));
+    mast.position.set(-0.5,3.6,0); mast.castShadow=true; g.add(mast);
+    const sail=new THREE.Mesh(new THREE.BoxGeometry(0.1,3.6,2.4),new THREE.MeshLambertMaterial({color:C.cream}));
+    sail.position.set(-0.35,3.4,0.9); sail.castShadow=true; g.add(sail);
+  }
+  scene.add(g);
+  return g;
+}
+boats.push({g:boat(C.boatA,false), x:23,z:57, rot:0.4, ph:0});
+boats.push({g:boat(C.boatB,true),  x:33,z:62, rot:-0.5, ph:2});
+boats.push({g:boat(C.boatC,false), x:27,z:48, rot:1.2, ph:4});
+
+/* ============================== gulls ============================== */
+const gulls=[];
+{
+  const bodyMat=new THREE.MeshLambertMaterial({color:0xf4f6f4});
+  const wingMat=new THREE.MeshLambertMaterial({color:0xc8ced2});
+  for(let i=0;i<5;i++){
+    const g=new THREE.Group();
+    const body=new THREE.Mesh(new THREE.BoxGeometry(0.5,0.32,1.05),bodyMat);
+    g.add(body);
+    const tail=new THREE.Mesh(new THREE.BoxGeometry(0.34,0.1,0.4),wingMat);
+    tail.position.set(0,0.02,-0.65); g.add(tail);
+    const wg=new THREE.BoxGeometry(1.0,0.1,0.45); wg.translate(0.5,0,0);
+    const wl=new THREE.Mesh(wg,wingMat); wl.position.set(-0.2,0.08,0);
+    const wr=new THREE.Mesh(wg,wingMat); wr.position.set(0.2,0.08,0); wr.rotation.y=Math.PI;
+    g.add(wl,wr);
+    scene.add(g);
+    gulls.push({g,wl,wr, r:20+rand()*15, y:26+rand()*12, a:rand()*6.28,
+      w:(0.10+rand()*0.12)*(rand()<0.5?1:-1), ph:rand()*6.28});
+  }
+}
+
+/* ============================== foam ============================== */
+let foamIM;
+const foamData=[];
+{
+  const seen=new Set();
+  for(let z=0;z<T;z++)for(let x=0;x<T;x++){
+    if(h[hi(x,z)]!==0) continue;
+    let landNb=false;
+    for(let dz=-1;dz<=1;dz++)for(let dx=-1;dx<=1;dx++){
+      const nx=x+dx,nz=z+dz;
+      if(nx<0||nx>=T||nz<0||nz>=T){ landNb=true; continue; }
+      if(h[hi(nx,nz)]>0) landNb=true;
+    }
+    if(landNb && !seen.has(x+','+z) && hash2(x*17+3,z*19+7)<0.75){
+      seen.add(x+','+z);
+      foamData.push({x:x-T/2+0.5, z:z-T/2+0.5, ph:hash2(x,z)*6.28});
+    }
+  }
+var foamMat=new THREE.MeshBasicMaterial({color:0xe9f2ec,transparent:true,opacity:0.85});
+  foamIM=new THREE.InstancedMesh(new THREE.BoxGeometry(1,1,1),foamMat,foamData.length);
+  foamIM.frustumCulled=false;
+  scene.add(foamIM);
+}
+
+/* ============================== environment by time ============================== */
+const sunNoonPos=new THREE.Vector3(-Math.cos(THREE.MathUtils.degToRad(35))*0.7071, Math.sin(THREE.MathUtils.degToRad(35)), Math.cos(THREE.MathUtils.degToRad(35))*0.7071).multiplyScalar(160);
+const moonPos=new THREE.Vector3(Math.cos(THREE.MathUtils.degToRad(20))*0.7071, Math.sin(THREE.MathUtils.degToRad(20)), -Math.cos(THREE.MathUtils.degToRad(20))*0.7071).multiplyScalar(160);
+const lerpV=(a,b,t)=>new THREE.Vector3(lerp(a.x,b.x,t),lerp(a.y,b.y,t),lerp(a.z,b.z,t));
+const lerpC3=(a,b,t)=>new THREE.Color(lerp(a[0],b[0],t),lerp(a[1],b[1],t),lerp(a[2],b[2],t));
+
+let timeVal=0.5;
+{
+  const q=new URLSearchParams(location.search);
+  const t=parseFloat(q.get('time'));
+  if(!isNaN(t)) timeVal=Math.max(0,Math.min(1,t));
+}
+let lastDay=-1;
+function applyTime(t){
+  const day=0.5-0.5*Math.cos(2*Math.PI*t);
+  if(Math.abs(day-lastDay)<0.0005) return day;
+  lastDay=day;
+  // light position: sun (left, 35°) by day -> low moon (right, 20°) by night
+  sun.position.copy(lerpV(moonPos,sunNoonPos,day));
+  sun.color.lerpColors(new THREE.Color(0xffc9a0), new THREE.Color(0xffd6a8), day);
+  sun.intensity=lerp(2.5,3.5,day);
+  hemi.color.lerpColors(new THREE.Color(0x4b4f8f), new THREE.Color(0x9fa8c8), day);
+  hemi.groundColor.lerpColors(new THREE.Color(0x2a2230), new THREE.Color(0x6b5a48), day);
+  hemi.intensity=lerp(1.0,1.22,day);
+  updateSky(day);
+  updateSea(day);
+  starMat.opacity=lerp(1,0.06,day);
+  const glow=1-day;
+  winMat.color.lerpColors(new THREE.Color(0x2b3038), new THREE.Color(0xfff0c8), clamp01(glow*1.4));
+  cloudMat.color.lerpColors(new THREE.Color(0x8a7072), new THREE.Color(0xe8c4a8), day);
+  // beam fades in below day 0.35
+  const beamA=clamp01((0.35-day)/0.35);
+  beamMat.opacity=0.3*beamA;
+  spot.intensity=3.5*beamA;
+  foamMat.color.lerpColors(new THREE.Color(0xb9c4c6), new THREE.Color(0xe9f2ec), day);
+  beamGroup.children[beamGroup.children.length-1].material.opacity=0.5*beamA;
+}
+
+/* ============================== UI ============================== */
+const orbitBtn=document.getElementById('orbitBtn');
+const dnBtn=document.getElementById('dnBtn');
+const calmBtn=document.getElementById('calmBtn');
+const roughBtn=document.getElementById('roughBtn');
+let seaState='calm';
+let timeAnim=null;
+orbitBtn.addEventListener('click',()=>{
+  controls.autoRotate=!controls.autoRotate;
+  orbitBtn.classList.toggle('active',controls.autoRotate);
+});
+function dnLabel(){ dnBtn.textContent = timeVal>0.25 ? 'Night' : 'Day'; }
+dnBtn.addEventListener('click',()=>{
+  const to = timeVal>0.25 ? 0 : 0.5;
+  timeAnim={from:timeVal,to,t:0};
+});
+calmBtn.addEventListener('click',()=>{ seaState='calm'; calmBtn.classList.add('sel'); roughBtn.classList.remove('sel'); });
+roughBtn.addEventListener('click',()=>{ seaState='rough'; roughBtn.classList.add('sel'); calmBtn.classList.remove('sel'); });
+dnLabel();
+
+addEventListener('resize',()=>{
+  camera.aspect=innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth,innerHeight);
+  resizeStars();
+});
+
+/* ============================== animation ============================== */
+const timer=new THREE.Timer();
+let elapsed=0;
+const _fm=new THREE.Matrix4();
+
+function animate(){
+  requestAnimationFrame(animate);
+  timer.update();
+  const dt=Math.min(timer.getDelta(),0.05);
+  elapsed+=dt;
+
+  // time animation (day/night button)
+  if(timeAnim){
+    timeAnim.t+=dt;
+    const k=clamp01(timeAnim.t/2.5);
+    const e=k<0.5?2*k*k:1-Math.pow(-2*k+2,2)/2;
+    timeVal=lerp(timeAnim.from,timeAnim.to,e);
+    if(k>=1){ timeAnim=null; }
+    dnLabel();
+  }
+  applyTime(timeVal);
+
+  controls.autoRotateSpeed=2.0;
+  controls.update(dt);
+
+  const rough = seaState==='rough';
+  const sp = rough?2:1;
+
+  // boats
+  for(const b of boats){
+    const t=elapsed*Math.PI/2 + b.ph;    // 4 s period
+    b.g.position.set(b.x-T/2+0.5, 3.0 + Math.sin(t)*0.2*sp, b.z-T/2+0.5);
+    b.g.rotation.y=b.rot;
+    b.g.rotation.x=Math.sin(t+1.1)*0.07*sp;   // roll
+    b.g.rotation.z=Math.sin(t*0.7)*0.03*sp;
+  }
+  // gulls
+  for(const g of gulls){
+    g.a+=g.w*dt*sp;
+    const cx=-17.5, cz=-17.5;
+    g.g.position.set(cx+Math.cos(g.a)*g.r, g.y+Math.sin(elapsed*0.7+g.ph)*0.8, cz+Math.sin(g.a)*g.r);
+    const heading=Math.atan2(-Math.sin(g.a)*g.w, Math.cos(g.a)*g.w);
+    g.g.rotation.y=-heading + (g.w>0?0:Math.PI);
+    g.g.rotation.z=g.w>0?-0.25:0.25;
+    const cyc=(elapsed*sp+g.ph)%4.5;
+    let flap=0;
+    if(cyc<1.6) flap=Math.sin(elapsed*sp*11+g.ph)*0.85;
+    g.wl.rotation.z=flap*0.9; g.wr.rotation.z=flap*0.9;
+  }
+  // foam pulse
+  {
+    const speed=rough?2.6:1.3;
+    for(let i=0;i<foamData.length;i++){
+      const f=foamData[i];
+      const s=0.55+0.3*Math.sin(elapsed*speed+f.ph)+(rough?0.14*Math.sin(elapsed*5.3+f.ph*2):0);
+      _fm.makeScale(Math.max(0.15,s),0.3,Math.max(0.15,s));
+      _fm.setPosition(f.x,3.16,f.z);
+      foamIM.setMatrixAt(i,_fm);
+    }
+    foamIM.instanceMatrix.needsUpdate=true;
+    foamIM.material.opacity=0.6+0.12*Math.sin(elapsed*(rough?2.2:1.1));
+  }
+  // beam rotation: one turn per 8 s
+  const beamA=beamMat.opacity;
+  beamGroup.position.set(-17.5+0, lanternY, -17.5);
+  const theta=elapsed*Math.PI*2/8;
+  beamGroup.rotation.y=theta;
+  // spot follows beam direction (-z local of beamGroup)
+  spot.position.copy(beamGroup.position);
+  spot.target.position.set(
+    beamGroup.position.x - Math.sin(theta)*90,
+    2,
+    beamGroup.position.z - Math.cos(theta)*90);
+  spot.target.updateMatrixWorld();
+  // motes drift
+  {
+    const p=moteGeo.attributes.position;
+    for(let i=0;i<60;i++){
+      const v=moteVel[i];
+      let x=p.getX(i)+v.x*dt, y=p.getY(i)+(v.y+0.15*Math.sin(elapsed*0.6+v.ph))*dt, z=p.getZ(i)+v.z*dt;
+      if(x>54)x=-54; if(x<-54)x=54; if(z>54)z=-54; if(z<-54)z=54;
+      if(y>36)y=4; if(y<3)y=36;
+      p.setXYZ(i,x,y,z);
+    }
+    p.needsUpdate=true;
+  }
+  // clouds
+  if(rough) for(const c of clouds) c.angle+=0.0524*dt;
+  updateClouds();
+
+  renderer.render(scene,camera);
+}
+
+applyTime(timeVal);
+updateClouds();
+animate();
+
+window.__diorama={scene,camera,renderer};
+</script>
+</body>
+</html>
