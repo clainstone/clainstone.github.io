@@ -1,0 +1,612 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Reedrudder Castle</title>
+<style>
+  html,body{margin:0;width:100%;height:100%;overflow:hidden;background:linear-gradient(#202948,#b5dac2)}
+  canvas{display:block;width:100%;height:100%;touch-action:none}
+  #ui{position:fixed;left:24px;bottom:24px;transform-origin:left bottom;pointer-events:none;color:white;user-select:none}
+  #eyebrow{font:10px/1.4 system-ui,sans-serif;letter-spacing:.31em;color:#e2cda4;margin:0 0 7px 3px;text-shadow:0 2px 8px #07121c}
+  h1{font:bold 58px/.98 Georgia,serif;letter-spacing:-.025em;margin:0 0 17px 0;text-shadow:0 3px 16px rgba(3,10,18,.65),0 1px 2px rgba(3,10,18,.8)}
+  #buttons{display:flex;gap:8px;align-items:center}
+  button{pointer-events:auto;height:40px;padding:0 18px;border-radius:22px;border:1px solid rgba(229,203,161,.22);background:rgba(8,17,26,.76);color:#f4f0e7;font:14px system-ui,sans-serif;cursor:pointer;outline:none;box-shadow:0 3px 14px rgba(0,0,0,.18)}
+  button:hover{background:rgba(18,31,40,.9);border-color:rgba(229,203,161,.5)}
+  button.active{border-color:#d58a55;box-shadow:inset 0 0 0 1px rgba(213,138,85,.35),0 3px 14px rgba(0,0,0,.2)}
+  @media(max-width:1500px){#ui{left:16px;bottom:16px;transform:scale(.666666)}}
+</style>
+<script type="importmap">{"imports":{"three":"./lib/three.module.js","three/addons/":"./lib/addons/"}}</script>
+</head>
+<body>
+<div id="ui">
+  <div id="eyebrow">INTERACTIVE VOXEL LANDSCAPE</div>
+  <h1>Reedrudder Castle</h1>
+  <div id="buttons">
+    <button id="sail" type="button">Set sail</button>
+    <button id="night" type="button">Day / Night</button>
+    <button id="orbit" type="button">Auto-orbit</button>
+  </div>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// Reedrudder is generated entirely from seeded, axis-aligned voxel assemblies.
+let seed=0x5eedc47;
+function rnd(){seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}
+const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
+const lerp=(a,b,t)=>a+(b-a)*t;
+const smooth=t=>{t=clamp(t);return t*t*(3-2*t)};
+const C=h=>new THREE.Color(h);
+function tint(h,amount=.06){const c=C(h);return c.multiplyScalar(1+(rnd()*2-1)*amount)}
+const P={bark:'#54383a',knee:'#754a36',deep:'#133e3c',mid:'#296352',lime:'#91a94d',moss:'#81936a',silt:'#bb6342',water:'#113d49',jade:'#32736b',brick:'#be5036',oxblood:'#803735',band:'#f5cb92',copper:'#238179',seam:'#67b799',pitch:'#30222a',vermilion:'#ff4926',saffron:'#ffb526',vanilla:'#ffe6aa'};
+
+const params=new URLSearchParams(location.search),requestedTime=parseFloat(params.get('time')??'0.5');
+let time=Number.isFinite(requestedTime)?clamp(requestedTime,0,1):.5;
+let timeFrom=time,timeTarget=time,timeStart=-100,timeMoving=false;
+let elapsed=0,d=.5,nightFactor=0;
+const scene=new THREE.Scene();
+scene.fog=new THREE.Fog(C('#b5dac2'),230,365);
+const camera=new THREE.PerspectiveCamera(42,innerWidth/innerHeight,.5,900);
+const target=new THREE.Vector3(0,16,0);
+const distance=216,elevation=THREE.MathUtils.degToRad(19);
+camera.position.set(0,target.y+Math.sin(elevation)*distance,target.z+Math.cos(elevation)*distance);
+camera.lookAt(target);
+const renderer=new THREE.WebGLRenderer({antialias:false,alpha:true,powerPreference:'high-performance'});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(innerWidth,innerHeight);
+renderer.setClearColor(0x000000,0);
+renderer.toneMapping=THREE.NoToneMapping;
+document.body.prepend(renderer.domElement);
+const controls=new OrbitControls(camera,renderer.domElement);
+controls.target.copy(target);
+controls.enableDamping=true;
+controls.dampingFactor=.075;
+controls.minDistance=90;controls.maxDistance=310;
+controls.minPolarAngle=THREE.MathUtils.degToRad(22);
+controls.maxPolarAngle=THREE.MathUtils.degToRad(78);
+controls.autoRotate=false;controls.autoRotateSpeed=5/6;
+controls.update();
+
+const hemi=new THREE.HemisphereLight(C('#c1cced'),C('#967862'),1.2);scene.add(hemi);
+const key=new THREE.DirectionalLight(C('#ffe0ad'),2);key.position.set(-140,125,80);scene.add(key);
+const boxGeo=new THREE.BoxGeometry(1,1,1);
+const dummy=new THREE.Object3D();
+const zeroMatrix=new THREE.Matrix4().makeScale(0,0,0);
+
+class Batch{
+  constructor(cap,material,dynamic=false){
+    this.cap=cap;this.used=0;this.mesh=new THREE.InstancedMesh(boxGeo,material,cap);
+    this.mesh.frustumCulled=false;
+    if(dynamic){this.mesh.count=cap;this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);for(let i=0;i<cap;i++){this.mesh.setMatrixAt(i,zeroMatrix);this.mesh.setColorAt(i,C('#ffffff'))}}
+    else this.mesh.count=0;
+    scene.add(this.mesh);
+  }
+  add(x,y,z,sx,sy,sz,col,ry=0,rx=0,rz=0){
+    if(this.used>=this.cap)return-1;
+    const i=this.used++;dummy.position.set(x,y,z);dummy.scale.set(sx,sy,sz);dummy.rotation.set(rx,ry,rz);dummy.updateMatrix();
+    this.mesh.setMatrixAt(i,dummy.matrix);this.mesh.setColorAt(i,col?.isColor?col:C(col));return i;
+  }
+  begin(){this.used=0}
+  end(dynamic=false){
+    if(dynamic)for(let i=this.used;i<this.cap;i++)this.mesh.setMatrixAt(i,zeroMatrix);
+    this.mesh.count=dynamic?this.cap:this.used;
+    this.mesh.instanceMatrix.needsUpdate=true;if(this.mesh.instanceColor)this.mesh.instanceColor.needsUpdate=true;
+  }
+}
+const solidMat=new THREE.MeshLambertMaterial({color:0xffffff});
+const glowMat=new THREE.MeshBasicMaterial({color:0xffffff});
+const starMat=new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:0,depthWrite:false,fog:false});
+const mistMat=new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.11,depthWrite:false});
+const solids=new Batch(18000,solidMat),glows=new Batch(2600,glowMat),stars=new Batch(1200,starMat),mists=new Batch(300,mistMat);
+// All moving storage is reserved before any scenery is generated.
+const fleetSolid=new Batch(560,new THREE.MeshLambertMaterial({color:0xffffff}),true);
+const fleetGlow=new Batch(60,new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.82,depthWrite:false}),true);
+const fleetWake=new Batch(60,new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.42,depthWrite:false}),true);
+const wildSolid=new Batch(200,new THREE.MeshLambertMaterial({color:0xffffff}),true);
+const wildGlow=new Batch(80,new THREE.MeshBasicMaterial({color:0xffffff}),true);
+const atmoSolid=new Batch(200,new THREE.MeshLambertMaterial({color:0xffffff,transparent:true,opacity:.82}),true);
+const atmoMist=new Batch(40,new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.1,depthWrite:false}),true);
+const movingPools=[fleetSolid,fleetGlow,fleetWake,wildSolid,wildGlow,atmoSolid,atmoMist];
+
+const caps={fine:3200,coarse:2800,forest:4800,castle:2800,settlement:800,water:600,detail:1000};
+const counts={fine:0,coarse:0,forest:0,castle:0,settlement:0,water:0,detail:0};
+function put(cat,batch,x,y,z,sx,sy,sz,col,ry=0,rx=0,rz=0){
+  if(counts[cat]>=caps[cat])return-1;const i=batch.add(x,y,z,sx,sy,sz,col,ry,rx,rz);if(i>=0)counts[cat]++;return i;
+}
+function box(cat,x,y,z,sx,sy,sz,col,ry=0,rx=0,rz=0){return put(cat,solids,x,y,z,sx,sy,sz,col,ry,rx,rz)}
+const glowEntries=[];
+function glow(cat,x,y,z,sx,sy,sz,day,night,ry=0){
+  const i=put(cat,glows,x,y,z,sx,sy,sz,day,ry);if(i>=0)glowEntries.push({i,day:C(day),night:C(night)});return i;
+}
+function star(x,y,z,s,col='#dce7ff'){return put('detail',stars,x,y,z,s,s,s,col)}
+function mist(x,y,z,sx,sy,sz,col='#b5dac2',ry=0){return put('detail',mists,x,y,z,sx,sy,sz,col,ry)}
+
+// One continuous flood sheet; all land columns stop at this surface or rise above it.
+const waterMat=new THREE.MeshLambertMaterial({color:C(P.water),transparent:true,opacity:.9});
+const water=new THREE.Mesh(boxGeo,waterMat);water.position.set(0,-.16,0);water.scale.set(520,.32,520);scene.add(water);counts.water++;
+
+function laneCenters(z){
+  if(z>=62){const t=clamp((z-62)/34);return[-59-13*t,0,59+13*t]}
+  if(z>=10){const t=(z-10)/52;return[-26-33*t,0,26+33*t]}
+  if(z>=-32){const t=clamp((z+32)/42),s=8+18*t;return[-s,0,s]}
+  const q=-32-z,s=8*clamp(1-q/42)+2*Math.sin(q*.11)*clamp(1-q/55);return[-s,0,s];
+}
+function laneX(lane,z){return laneCenters(z)[lane]}
+function laneDistance(x,z){const c=laneCenters(z);return Math.min(Math.abs(x-c[0]),Math.abs(x-c[1]),Math.abs(x-c[2]))}
+function halfLane(z){return z>26?13:10}
+function rawHeight(x,z){
+  if(Math.abs(x)<47&&z>-35&&z<13)return-3;
+  if(z>1&&z<21&&Math.abs(x)<49)return-2.5;
+  const d=laneDistance(x,z),half=halfLane(z);
+  if(d<half)return-2;
+  if(Math.hypot(x+67,z-18)<15||Math.hypot(x-70,z-8)<15)return 3;
+  let h=3.25+1.05*Math.sin(x*.173+z*.037)+.85*Math.cos(z*.149-x*.041)+.45*Math.sin((x+z)*.31);
+  if(Math.abs(Math.sin(x*.103+z*.047))<.095)h=-1.2;
+  if(d<half+2)h=Math.min(h,1);else if(d<half+6)h=Math.min(h,2);
+  return Math.max(-2,Math.min(5,Math.floor(h)));
+}
+const refined=new Set();
+const cellKey=(x,z)=>x+','+z;
+const cells=[];
+for(let iz=0;iz<48;iz++)for(let ix=0;ix<48;ix++){
+  const x=-94+ix*4,z=-94+iz*4,d=laneDistance(x,z);
+  const gate=(z>1&&z<37&&d<24)?Math.abs(z-17)+d*.32:9999;
+  const village=Math.min(Math.hypot(x+67,z-18),Math.hypot(x-70,z-8));
+  const tip=z>48&&d>halfLane(z)&&d<halfLane(z)+18?Math.abs(z-72)+d*.2:9999;
+  cells.push({ix,iz,x,z,gate,village:Math.min(village,tip)});
+}
+const gateCells=cells.filter(c=>c.gate<9999).sort((a,b)=>a.gate-b.gate).slice(0,120);
+gateCells.forEach(c=>refined.add(cellKey(c.ix,c.iz)));
+cells.filter(c=>!refined.has(cellKey(c.ix,c.iz))&&c.village<9999).sort((a,b)=>a.village-b.village).slice(0,80).forEach(c=>refined.add(cellKey(c.ix,c.iz)));
+// If a sparse height field did not supply 80 secondary cells, refine deterministic island tips.
+if(refined.size<200){for(const c of cells){if(refined.size>=200)break;if(!refined.has(cellKey(c.ix,c.iz))&&c.z>35)refined.add(cellKey(c.ix,c.iz))}}
+function columnHeight(x,z){
+  if(x<-96||x>=96||z<-96||z>=96)return Math.floor(rawHeight(x,z));
+  const ix=Math.floor((x+96)/4),iz=Math.floor((z+96)/4);
+  if(refined.has(cellKey(ix,iz)))return Math.floor(rawHeight(Math.floor(x)+.5,Math.floor(z)+.5));
+  return Math.floor(rawHeight(-94+ix*4,-94+iz*4));
+}
+
+// Tree sites are chosen before terrain so contact shade can be baked into the steps.
+const trees=[];
+function treeSiteOK(x,z,r){
+  if(Math.abs(x)<51&&z>-41&&z<18)return false;
+  if(Math.hypot(x+67,z-18)<15+r*.25||Math.hypot(x-70,z-8)<15+r*.25)return false;
+  return laneDistance(x,z)>halfLane(z)+r;
+}
+function addTreeSite(x,z,h,near,r){if(z>16&&z<42&&Math.abs(x)>30&&Math.abs(x)<60)h=Math.min(h,10);if(Math.min(Math.hypot(x+67,z-18),Math.hypot(x-70,z-8))<24)h=Math.min(h,11);if(treeSiteOK(x,z,r))trees.push({x,z,h,near,r,phase:rnd()*6.28})}
+for(const side of[-1,1])for(const z of[-24,-4,17,39])addTreeSite(side*(91+rnd()*8),z,36+rnd()*10,true,7);
+for(let i=0;i<24;i++)addTreeSite((rnd()-.5)*170,-48-rnd()*48,30+rnd()*16,true,7);
+for(let i=0;i<34;i++){
+  const z=38+rnd()*55,lane=i%2?0:1,c=laneCenters(z),x=(c[lane]+c[lane+1])*.5+(rnd()-.5)*8;
+  addTreeSite(x,z,7+rnd()*5,true,3.2);
+}
+let guard=0;
+while(trees.filter(t=>t.near).length<120&&guard++<12000){
+  const x=(rnd()-.5)*196,z=(rnd()-.5)*196,h=z>28&&Math.abs(x)<88?7+rnd()*5:25+rnd()*21;
+  addTreeSite(x,z,h,true,h>20?7:3.5);
+}
+const nearTrees=trees.slice();
+guard=0;
+while(trees.length<420&&guard++<30000){
+  let x,z;
+  if(trees.length%5===0){const a=rnd()*Math.PI*2,r=102+rnd()*92;x=Math.cos(a)*r;z=Math.sin(a)*r}
+  else{x=(rnd()-.5)*198;z=(rnd()-.5)*198}
+  const h=z>28&&Math.abs(x)<88?7+rnd()*5:20+rnd()*24;addTreeSite(x,z,h,false,h<15?3.5:7.5);
+}
+// Deterministic fallback sites on the outer wooded islets, never in a navigation lane.
+while(trees.length<420){const a=rnd()*6.283,r=115+rnd()*70;addTreeSite(Math.cos(a)*r,Math.sin(a)*r,28+rnd()*15,false,6)}
+
+function shadedGround(base,x,z){
+  const c=C(base);for(const t of nearTrees){const dx=x-t.x,dz=z-t.z;if(dx*dx+dz*dz<74){c.multiplyScalar(.67);break}}return c.multiplyScalar(1+(rnd()*2-1)*.06);
+}
+let strataUsed=0;
+function terrainColumn(x,z,w,d){
+  const h=columnHeight(x,z);if(h<=0)return;
+  const fine=w===1,cat=fine?'fine':'coarse',low=h<=2;
+  const capped=strataUsed<696&&(low||rnd()<.24),capH=low?.35:.65,baseTop=h-(capped?capH:0);
+  const base=low?P.silt:(rnd()<.22?'#655044':'#4c4b38');
+  box(cat,x,(baseTop-8)/2,z,w,baseTop+8,d,shadedGround(base,x,z));
+  if(capped){box('coarse',x,h-capH/2,z,w+.03,capH,d+.03,shadedGround(low?P.mid:P.moss,x,z));strataUsed++}
+}
+for(let iz=0;iz<48;iz++)for(let ix=0;ix<48;ix++){
+  const x=-94+ix*4,z=-94+iz*4;
+  if(refined.has(cellKey(ix,iz))){for(let a=0;a<4;a++)for(let b=0;b<4;b++)terrainColumn(x-1.5+a,z-1.5+b,1,1)}
+  else terrainColumn(x,z,4,4);
+}
+// Rusty stepped mud and root feet spend the fine-terrain allowance on visible bank edges.
+let bankGuard=0;
+while(counts.fine<3200&&bankGuard++<15000){
+  const z=8+rnd()*94,lane=Math.floor(rnd()*3),side=rnd()<.5?-1:1;
+  const x=laneX(lane,z)+side*(halfLane(z)+rnd()*5),h=columnHeight(x,z),y=Math.max(0,h);
+  const w=.7+rnd()*2.2,bh=.35+w*.18;
+  box('fine',x,y+bh/2,z,w,bh,w,tint(rnd()<.48?P.silt:P.knee));
+  if(rnd()<.82)box('fine',x,y+bh+.08,z,w*.96,.16,w*.96,tint(rnd()<.7?P.mid:P.moss));
+}
+// Low horizon islets continue through the square boundary into the linear haze.
+let horizonGuard=0;
+while(counts.coarse<2800&&horizonGuard++<5000){
+  const a=rnd()*Math.PI*2,r=105+rnd()*145,x=Math.cos(a)*r,z=Math.sin(a)*r;
+  const w=12+rnd()*42,d=3+rnd()*9,h=1+rnd()*2;
+  box('coarse',x,h/2-1,z,w,h,d,tint(rnd()<.7?P.deep:P.silt),a);
+  if(rnd()<.35)box('coarse',x,h+.3,z,w*.82,.6,d*.8,tint(P.mid),a);
+}
+
+function backgroundTree(t){
+  const {x,z,h}=t,y=Math.max(0,columnHeight(x,z)),w=h<15?4+rnd()*3:12+rnd()*5,b=Math.max(2,h-3.5),lift=rnd()*2-1;
+  box('forest',x,y+b/2,z,h<15?.75:1.35,b,h<15?.75:1.35,tint(P.bark));
+  box('forest',x,y+h-3,z,w,2.6,w*.72,tint(P.deep));
+  box('forest',x-w*.27,y+h-2.4+lift,z+w*.08,w*.58,2.2,w*.65,tint(P.mid));
+  box('forest',x+w*.28,y+h-1.5-lift,z+.4,w*.55,2.4,w*.62,tint(P.deep));
+  box('forest',x,y+h-.6,z+w*.25,w*.68,2,w*.42,tint(P.mid));
+  box('forest',x-w*.08,y+h+.5+lift*.4,z-w*.24,w*.58,1.8,w*.45,tint(P.lime));
+}
+function nearTree(t){
+  const {x,z,h}=t,y=Math.max(0,columnHeight(x,z)),w=h>20?12+rnd()*5:5+rnd()*2;
+  // Four tapering buttresses, two bole runs, three offset branches.
+  for(const s of[-1,1]){
+    box('forest',x+s*w*.18,y+1.5,z,2.8,3,2.2,tint(P.knee));
+    box('forest',x+s*w*.12,y+3.8,z,1.8,3.2,1.7,tint(P.bark));
+  }
+  box('forest',x,y+h*.31,z,2.1,h*.62,2.1,tint(P.bark));
+  box('forest',x+.35,y+h*.72,z,1.55,h*.34,1.55,tint(P.bark));
+  box('forest',x-w*.18,y+h*.48,z,w*.48,1.1,1.2,tint(P.bark));
+  box('forest',x+w*.2,y+h*.61,z+w*.1,w*.5,1,1.1,tint(P.bark));
+  box('forest',x,y+h*.69,z-w*.2,1.1,1,w*.45,tint(P.bark));
+  // Three umbrella masses and four lime-lit steps on one crown edge.
+  box('forest',x,y+h-2.4,z,w,3,w*.72,tint(P.deep));
+  box('forest',x-w*.25,y+h-1.5,z+w*.08,w*.62,2.5,w*.68,tint(P.mid));
+  box('forest',x+w*.18,y+h-.7,z-w*.18,w*.62,2.2,w*.58,tint(P.deep));
+  for(let k=0;k<4;k++)box('forest',x+w*(.12+k*.105),y+h-1.1-k*.85,z+w*.27,1.5,1.1,2.2,tint(k%2?P.lime:P.mid));
+  box('forest',x-w*.28,y+h-5,z+w*.31,.55,5+rnd()*3,.7,tint(P.moss));
+  box('forest',x+w*.23,y+h-4.4,z-w*.3,.45,4+rnd()*3,.65,tint(P.moss));
+  box('forest',x-w*.65,y+1,z+w*.3,.8,2.2,.8,tint(P.knee));
+  box('forest',x+w*.7,y+.8,z-w*.25,.7,1.8,.7,tint(P.knee));
+}
+for(const t of trees)(t.near?nearTree:backgroundTree)(t);
+
+// Understory: knees, reeds, marsh flowers, kingfishers and coral-centred lily pads.
+function understoryPoint(waterOK=false){
+  for(let k=0;k<100;k++){
+    const z=-88+rnd()*180,lane=Math.floor(rnd()*3),side=rnd()<.5?-1:1;
+    const x=laneX(lane,z)+side*(halfLane(z)+2+rnd()*15),h=columnHeight(x,z);
+    if(waterOK?h<=0:h>0)return{x,z,y:Math.max(0,h)};
+  }return{x:80,z:-70,y:columnHeight(80,-70)};
+}
+for(let i=0;i<40;i++){const p=understoryPoint();for(let j=0;j<3&&counts.forest<4800;j++)box('forest',p.x+(j-1)*1.2,p.y+1,p.z+(j%2),.65,2+j*.5,.65,tint(P.knee))}
+for(let i=0;i<100&&counts.forest<4800;i++){const p=understoryPoint();box('forest',p.x,p.y+1.5,p.z,.18,3+rnd()*2,.18,tint(P.moss))}
+for(let i=0;i<40&&counts.forest<4800;i++){const p=understoryPoint();box('forest',p.x,p.y+.8,p.z,.16,1.6,.16,tint(P.mid));box('forest',p.x,p.y+1.7,p.z,.65,.35,.65,tint('#f4f0d4'))}
+for(let i=0;i<12&&counts.forest<4800;i++){
+  const p=understoryPoint();box('forest',p.x,p.y+2.4,p.z,1.1,.65,.65,tint('#287d91'));box('forest',p.x+.65,p.y+2.8,p.z,.45,.45,.45,tint('#e89b45'));box('forest',p.x+1,p.y+2.75,p.z,.65,.16,.18,tint(P.pitch));
+}
+for(let g=0;g<20&&counts.forest<4800;g++){
+  const p=understoryPoint(true);
+  for(let j=0;j<5&&counts.forest<4800;j++){const x=p.x+(j%3-1)*1.8,z=p.z+(Math.floor(j/3)-.5)*1.7;box('forest',x,.12,z,1.8+rnd(),.12,1.4+rnd()*.8,tint(P.mid));box('forest',x,.23,z,.35,.18,.35,tint('#ef8b72'))}
+}
+while(counts.forest<4800){const p=understoryPoint(true);box('forest',p.x,.16,p.z,1.2,.12,.35,tint('#8faa45'))}
+
+// Castle: black pile rows, three true void arches, courts, bastions and terraced keep.
+function castleBox(x,y,z,sx,sy,sz,col=P.brick,ry=0){return box('castle',x,y,z,sx,sy,sz,tint(col),ry)}
+function inArch(x,y){
+  for(const c of[-26,0,26]){const dx=Math.abs(x-c);if(dx<9){const top=Math.floor(13+6*Math.sqrt(Math.max(0,1-(dx/9)**2)));if(y<top)return true}}return false;
+}
+// Dense piles on both faces and beneath the side/rear plinth.
+for(let x=-44;x<=44;x+=2){if(!inArch(x,1)){castleBox(x,-2,10,1.1,8,1.1,P.pitch);castleBox(x,-2,7,1.1,8,1.1,P.pitch)}}
+for(let z=-32;z<10;z+=3)for(const x of[-44,44])castleBox(x,-2,z,1.2,8,1.2,P.pitch);
+for(let x=-44;x<=44;x+=3)castleBox(x,-2,-32,1.2,8,1.2,P.pitch);
+for(let x=-44;x<=44;x+=4)if(!inArch(x,1))castleBox(x,1.5,8,3.8,2,5,P.brick);
+for(const x of[-44,44])castleBox(x,2,-11,3,3,42,P.brick);
+castleBox(0,2,-32,88,3,3,P.brick);
+// One-unit horizontal courses make the arch cuts and old repairs legible.
+for(let x=-43;x<=43;x+=2)for(let y=0;y<25;y++){
+  if(inArch(x,y+.5))continue;
+  const course=(y===12||y===13||y===18||y===24),repair=rnd()<.12;
+  castleBox(x,y+.5,8,2,1,4,course?P.band:(repair?P.oxblood:P.brick));
+}
+for(const c of[-26,0,26]){
+  for(let dx=-8;dx<=8;dx+=2){const top=Math.floor(13+6*Math.sqrt(Math.max(0,1-(dx/9)**2)));castleBox(c+dx,top+.5,8,2,1,4.5,P.band)}
+  for(const s of[-1,1])for(const y of[5,9,12])castleBox(c+s*10,y,8,1,2,4.6,P.band);
+  box('water',c,.04,1,16,.08,18,tint('#071d27'));
+  castleBox(c,20,5,16,1,7,P.oxblood);
+}
+// Long battlement and paired copper drains.
+castleBox(0,25.5,8,88,2,6,P.brick);
+for(let x=-42;x<=42;x+=4)castleBox(x,28,10,2,3,2,rnd()<.15?P.oxblood:P.brick);
+for(const x of[-36,-16,-10,10,16,36])for(const s of[-1,1]){castleBox(x+s*.8,24,11,1,1,4,P.copper);castleBox(x+s*.8,23.5,13,1.4,.5,1,P.seam)}
+// Two narrow watch halls on the solid piers, with twin stepped copper gables.
+for(const x of[-13,13]){
+  castleBox(x,30.5,-1,8,11,11,P.brick);
+  for(const y of[27,32,35])castleBox(x,y,4.6,8.4,.55,.5,P.band);
+  for(const dx of[-2,2])glow('castle',x+dx,31,4.65,.65,2.4,.18,'#18323a','#ffedac');
+  for(const z of[-4,2])for(let k=0;k<5;k++)castleBox(x,36.5+k,-1+z,8-k*1.25,1,4,P.copper);
+  castleBox(x,40.5,-1,1,1,12,P.seam);
+}
+// Octagonal end bastions, arrow loops, flared timber balconies and shallow caps.
+for(const x of[-40,40]){
+  const widths=[5,7,9,9,7,5];
+  widths.forEach((w,i)=>castleBox(x,17,-6+i*2,w,26,2,i%2?P.brick:P.oxblood));
+  for(const dx of[-2,2])for(const y of[12,20])glow('castle',x+dx,y,7,.45,2,.2,'#101f28','#ffedac');
+  castleBox(x,27,0,12,1,13,P.pitch);
+  for(let a=-5;a<=5;a+=2.5){castleBox(x+a,29,6, .55,3,.55,P.pitch);castleBox(x+a,29,-6,.55,3,.55,P.pitch)}
+  widths.forEach((w,i)=>castleBox(x,31+i*.55,-6+i*2,w+1,1,2.2,P.copper));
+  castleBox(x,34,0,4,1,4,P.seam);
+}
+// Rear courts and covered fighting walks.
+for(let x=-42;x<=42;x+=4){castleBox(x,11,-32,4,18,3,P.brick);castleBox(x,22,-32,2.4,3,3,P.brick)}
+for(const x of[-44,0,44])for(let z=-30;z<-10;z+=4)castleBox(x,10,z,3,16,4,P.brick);
+for(let x=-42;x<=42;x+=6){castleBox(x,18,-28, .8,8,.8,P.band);castleBox(x,22,-28,6,1,5,P.pitch)}
+for(const x of[-44,44])for(let z=-28;z<4;z+=6){castleBox(x,17,z,.8,7,.8,P.band);castleBox(x,21,z,5,1,6,P.copper)}
+// Pale arcade screen and tiny guards above the three water gates.
+for(const c of[-26,0,26])for(let dx=-8;dx<=8;dx+=4){castleBox(c+dx,22,11,.8,5,1,P.band);castleBox(c+dx,24.5,11,4,.7,1,P.band)}
+for(let i=0;i<9;i++){const x=-34+i*8.5;castleBox(x,23.2,11.8,.65,1.8,.55,P.pitch);castleBox(x,24.4,11.8,.55,.55,.55,P.band)}
+
+// Broad 32 x 25 keep base on the middle vault.
+castleBox(0,27.5,-12,32,17,25,P.oxblood);
+for(let x=-15;x<=15;x+=2)for(let y=20;y<36;y+=2){const col=(y===24||y===30||y===34)?P.band:(rnd()<.13?P.oxblood:P.brick);castleBox(x,y+.5,.7,2,2,1,col)}
+for(const x of[-16.3,16.3])for(let z=-23;z<=0;z+=2)for(let y=20;y<36;y+=2)castleBox(x,y+.5,z,1,2,2,(y===24||y===30||y===34)?P.band:P.brick);
+for(let x=-15;x<=15;x+=2)for(let y=20;y<36;y+=2)castleBox(x,y+.5,-24.7,2,2,1,(y===24||y===30||y===34)?P.band:(rnd()<.13?P.oxblood:P.brick));
+for(const y of[24,30,36]){castleBox(0,y,.95,33,.65,1,P.band);castleBox(0,y,-25.1,33,.65,1,P.band);for(const x of[-16.5,16.5])castleBox(x,y,-12,1,.65,26,P.band)}
+for(const x of[-11,-5,5,11])for(const y of[23,29]){glow('castle',x,y,1.3,.8,2.2,.2,'#142a31','#ffedac');glow('castle',x,y,-25.25,.8,2.2,.2,'#142a31','#ffedac')}
+// Open arcaded loggia, 36 to 48, stepped back to 26 x 19.
+castleBox(0,36,-12,27,1.5,20,P.band);castleBox(0,42,-15,20,11,10,P.oxblood);
+for(let x=-12;x<=12;x+=4){for(const z of[-2,-22]){castleBox(x,42,z,1,11,1,P.band);castleBox(x,47,z,4,1,1.4,P.band)}}
+for(let z=-20;z<=-4;z+=4)for(const x of[-12,12]){castleBox(x,42,z,1,11,1,P.band);castleBox(x,47,z,1.4,1,4,P.band)}
+castleBox(0,48,-12,28,2,21,P.brick);castleBox(0,48.8,-12,29,.6,22,P.band);
+// Second open loggia, 48 to 56, stepped back again.
+castleBox(0,50,-12,15,4,10,P.oxblood);
+for(let x=-9;x<=9;x+=3)for(const z of[-5,-19]){castleBox(x,52,z,.8,8,.8,P.band);castleBox(x,55.5,z,3,.8,1,P.band)}
+for(const x of[-10,10])for(let z=-18;z<=-6;z+=3)castleBox(x,52,z,.8,8,.8,P.band);
+castleBox(0,56,-12,22,1.5,17,P.band);
+// Ribbed, voxel-stepped copper barrel roof, crown at 64.
+for(let x=-10;x<=10;x+=2){const hh=Math.floor(56+8*Math.sqrt(Math.max(0,1-(x/10)**2)));castleBox(x,hh-1,-12,2,2,16,(x%4===0)?P.seam:P.copper);for(let z=-19;z<=-5;z+=3.5)castleBox(x,hh+.15,z,2.15,.35,.55,P.seam)}
+for(const z of[-20,-4])for(let x=-8;x<=8;x+=2){const hh=Math.floor(56+8*Math.sqrt(Math.max(0,1-(x/10)**2)));castleBox(x,hh-2,z,2,3,1,P.copper)}
+// Gilded fish and slender staff at 70.
+castleBox(0,66.5,-12,.45,7,.45,P.band);castleBox(0,69.5,-12,3.2,1,1,'#e7b94f');
+castleBox(-2,69.9,-12,1.2,1.8,.8,'#e7b94f');castleBox(-2.8,70.5,-12,.8,.8,.7,'#e7b94f');castleBox(1.8,69.8,-12,.45,.45,.2,P.pitch);
+// asymmetric west rookery and nests
+castleBox(-13,45,-19,7,18,7,P.brick);castleBox(-13,55,-19,8,1,8,P.band);
+for(let k=0;k<4;k++)castleBox(-13,56+k,-19,8-k*1.5,1,8-k*1.5,P.copper);
+for(let i=0;i<7;i++){const a=i*2.4,x=-13+Math.cos(a)*4,z=-19+Math.sin(a)*4;castleBox(x,59+(i%2),z,1.8,.45,1.5,P.pitch);castleBox(x,59.5+(i%2),z,.45,.7,.45,'#e8e1c8')}
+// Slit windows, side doors, amber pier lanterns and their broken water columns.
+for(const side of[-1,1]){
+  glow('castle',side*44.7,6,0,.18,4,2.2,'#101f28','#ffedac');
+  castleBox(side*44.8,8.3,0,.5,.6,3.2,P.band);
+  for(const z of[-1.35,1.35])castleBox(side*44.8,6,z,.5,4.4,.45,P.band);
+}
+for(const x of[-39,-17,-9,9,17,39])for(const y of[7,15])glow('castle',x,y,10.15,.55,2,.2,'#152a31','#ffedac');
+for(const side of[-1,1])for(let i=0;i<6;i++){
+  const x=side*(47+i*3),z=4-i*5;castleBox(x,4,z,.35,5,.35,P.pitch);glow('settlement',x,6.8,z,.65,.8,.65,'#6b3b29','#ff9d3c');
+  for(let k=0;k<3;k++)glow('water',x+(k%2?.5:-.4),.11,z+2+k*2,1.1-k*.2,.08,1.2,'#113d49','#e88b45');
+}
+// Optional old repairs and pale ledges use only the remaining castle allowance.
+let repairGuard=0;
+while(counts.castle<2800&&repairGuard++<5000){
+  const x=-43+rnd()*86,y=3+Math.floor(rnd()*21)*1,z=10.15;
+  if(!inArch(x,y))castleBox(x,y,z,.5+rnd()*1.2,.35+rnd()*.5,.25,rnd()<.25?P.oxblood:P.brick);
+}
+
+// Stilt villages, root walks, nets, canoes and roads.
+function plankLine(x1,z1,x2,z2,y=3.6,width=2.6){
+  const dx=x2-x1,dz=z2-z1,len=Math.hypot(dx,dz),n=Math.ceil(len/2),ang=Math.atan2(dx,dz);
+  for(let i=0;i<=n&&counts.settlement<800;i++){const t=i/n;box('settlement',lerp(x1,x2,t),y,lerp(z1,z2,t),width,.35,2.15,tint(P.pitch),ang);if(i%3===0)box('settlement',lerp(x1,x2,t),y/2,lerp(z1,z2,t),.45,y,.45,tint(P.pitch))}
+}
+function house(cx,cz,idx){
+  const y=Math.max(0,columnHeight(cx,cz)),f=y+4;
+  for(const dx of[-2,2])for(const dz of[-3,3])box('settlement',cx+dx,y+2,cz+dz,.55,4,.55,tint(P.pitch));
+  box('settlement',cx,f,cz,5,.55,7,tint(P.pitch));
+  box('settlement',cx,f+2,cz-3.2,5,4,.45,tint('#806047'));box('settlement',cx,f+2,cz+3.2,5,4,.45,tint('#806047'));
+  box('settlement',cx-2.3,f+2,cz,.45,4,6,tint('#6c503e'));box('settlement',cx+2.3,f+2,cz,.45,4,6,tint('#6c503e'));
+  for(const dx of[-2.2,2.2])for(const dz of[-3.1,3.1])box('settlement',cx+dx,f+2,cz+dz,.35,4.4,.35,tint(P.bark));
+  for(let k=0;k<5;k++)box('settlement',cx,f+4.4+k*.45,cz,6.4-k*.85,.55,8.2-k*.9,tint(k%2?P.moss:'#a58a52'));
+  box('settlement',cx,f+1.5,cz+3.48,1.25,3,.2,tint(P.pitch));
+  glow('settlement',cx-1.4,f+2.3,cz+3.5,.65,.85,.18,'#1b3032','#ffedac');glow('settlement',cx+1.4,f+2.3,cz+3.5,.65,.85,.18,'#1b3032','#ffedac');
+  for(const dx of[-.65,.65])box('settlement',cx+dx,f-1,cz+4.6,.18,5,.18,tint(P.band));
+  for(let k=0;k<5;k++)box('settlement',cx,f-3+k,cz+4.6,1.5,.16,.18,tint(P.band));
+  box('settlement',cx+3.8,f+1,cz-1,1.8,2.2,.15,tint(P.moss),.25);box('settlement',cx-3.6,f+1.5,cz+1,1.5,2,.15,tint(P.moss),-.2);
+  box('settlement',cx+4,f-.2,cz+3,1.3,.55,4,tint(P.pitch),.15);box('settlement',cx+4,f+.15,cz+3,1,.25,3.2,tint(P.oxblood),.15);box('settlement',cx+4,f+.4,cz+1.4,.18,1.8,.18,tint(P.band));
+  box('settlement',cx,f+6.8,cz,1.2,.5,8.8,tint(P.moss));
+}
+const villageOffsets=[[-10,-6],[0,-9],[10,-5],[-7,7],[8,8]];
+villageOffsets.forEach((o,i)=>house(-67+o[0],18+o[1],i));villageOffsets.forEach((o,i)=>house(70+o[0],8+o[1],i+5));
+plankLine(-82,10,-52,26,3.8,2.8);plankLine(-82,27,-53,9,3.8,2.8);plankLine(-67,18,-44,0,4,3);
+plankLine(55,0,84,17,3.8,2.8);plankLine(56,18,84,0,3.8,2.8);plankLine(70,8,44,0,4,3);
+// Piers and staggered fishing lanterns.
+for(const side of[-1,1])for(let i=0;i<7;i++){
+  const x=side*(52+i*4),z=22-i*3,y=3.2;box('settlement',x,y,z,3,.35,5,tint(P.pitch));box('settlement',x,y-1.8,z+2,.4,3.6,.4,tint(P.pitch));
+  box('settlement',x+1,y+2,z,.25,4,.25,tint(P.pitch));glow('settlement',x+1,y+4.2,z,.6,.75,.6,'#6b3b29','#ff9d3c');
+  for(let k=0;k<3;k++)glow('water',x+1+(k%2?.45:-.35),.1,z+2+k*1.8,1-k*.18,.07,1.1,'#113d49','#e88b45');
+}
+// Roads are thin, seated runs rather than buried cubes.
+for(const v of[[-67,18],[70,8]])for(let i=0;i<45&&counts.settlement<800;i++){
+  const a=rnd()*6.283,r=8+rnd()*18,x=v[0]+Math.cos(a)*r,z=v[1]+Math.sin(a)*r,h=columnHeight(x,z);if(h>0)box('settlement',x,h+.08,z,1.5+rnd()*2,.16,1.2+rnd()*2,tint('#8c7651'),a);
+}
+// Static scoop-wheel supports; its paddles turn in the moving atmosphere pool.
+const wheel={x:-53,y:3,z:20};for(const dx of[-2,2])box('settlement',wheel.x+dx,2,wheel.z,.45,5,.45,tint(P.pitch));box('settlement',wheel.x,4.5,wheel.z,5,.45,.45,tint(P.pitch));
+let settlementGuard=0;
+while(counts.settlement<800&&settlementGuard++<3000){
+  const side=rnd()<.5?-1:1,x=side*(48+rnd()*40),z=-2+rnd()*38,h=columnHeight(x,z);
+  box('settlement',x,Math.max(1,h)+.5,z,.25,1+rnd()*2,2+rnd()*4,tint(rnd()<.5?P.moss:P.pitch));
+}
+
+// Bank water details: jade shallows, duckweed and stepped roots outside the clear lanes.
+for(let lane=0;lane<3;lane++)for(let z=22;z<96;z+=4){const x=laneX(lane,z)-halfLane(z)-1.2;box('water',x,.11,z,2.8,.12,1.25,tint('#8faa45'))}
+let waterGuard=0;
+while(counts.water<600&&waterGuard++<5000){
+  const z=-80+rnd()*176,lane=Math.floor(rnd()*3),side=rnd()<.5?-1:1,x=laneX(lane,z)+side*(halfLane(z)+rnd()*5);
+  if(rnd()<.55)box('water',x,.07,z,1+rnd()*3,.1,.5+rnd()*2,tint(rnd()<.7?P.jade:'#8faa45'));
+  else{const h=columnHeight(x,z);box('water',x,Math.max(0,h)+.3,z,1+rnd()*2,.6,1+rnd()*2,tint(P.silt))}
+}
+
+// Thin distant mist, never in the three lanes; stars and resting fireflies share the detail budget.
+for(let i=0;i<42;i++){
+  let x=(rnd()-.5)*230,z=-45-rnd()*130;if(laneDistance(x,z)<halfLane(z)+8)x+=x<0?-25:25;
+  mist(x,4+rnd()*5,z,12+rnd()*24,.35+rnd()*.5,1.2,tint('#b5dac2'),rnd()*.4);
+}
+for(let i=0;i<330;i++)star((rnd()-.5)*520,75+rnd()*170,-190-rnd()*150,.35+rnd()*.75,tint('#dce7ff',.15));
+for(let i=0;i<150&&counts.detail<1000;i++){
+  const t=nearTrees[i%nearTrees.length];if(!t)break;const x=t.x+(rnd()-.5)*9,z=t.z+(rnd()-.5)*9,y=Math.max(1,columnHeight(x,z))+1+rnd()*3;
+  glow('detail',x,y,z,.22,.22,.22,'#183c32','#d9ed75');
+}
+while(counts.detail<1000)star((rnd()-.5)*520,70+rnd()*180,-190-rnd()*150,.3+rnd()*.65,tint('#dce7ff',.15));
+
+// Static batches are uploaded once.
+for(const b of[solids,glows,stars,mists])b.end(false);
+
+// Fleet: three 13-long flagships and six 4-wide skiffs. Every sail row is pooled, even furled.
+const boats=[];
+for(let lane=0;lane<3;lane++){
+  boats.push({kind:'flag',lane,z:18,open:0,offset:0,side:0,phase:lane*2.1,color:lane===1?P.saffron:P.vermilion});
+  for(const side of[-1,1])boats.push({kind:'skiff',lane,z:4,open:0,offset:0,side,targetZ:side<0?30:42,phase:rnd()*6.28,color:lane===1?P.saffron:P.vermilion});
+}
+let sailTarget=0,transitionStart=-100,transitionFrom=null,mode='harbour';
+const sailBtn=document.getElementById('sail');
+function captureBoats(){return boats.map(b=>({z:b.z,open:b.open,offset:b.offset}))}
+function setSail(){
+  const next=sailTarget?0:1;transitionFrom=captureBoats();transitionStart=elapsed;sailTarget=next;mode=next?'sailing':'returning';sailBtn.classList.toggle('active',!!next);
+}
+sailBtn.addEventListener('click',setSail);
+function boatPose(b,i){
+  const from=transitionFrom?transitionFrom[i]:{z:b.z,open:b.open,offset:b.offset};
+  const u=clamp((elapsed-transitionStart)/3.2),e=smooth(u),tz=b.kind==='flag'?62:b.targetZ,to=b.kind==='flag'?0:b.side*9;
+  if(mode!=='harbour'&&mode!=='holding'){
+    const harbourZ=b.kind==='flag'?18:4;b.z=lerp(from.z,sailTarget?tz:harbourZ,e);b.offset=lerp(from.offset,sailTarget?to:0,e);
+    const rate=sailTarget?1.15:1.0;b.open=lerp(from.open,sailTarget?1:0,clamp((elapsed-transitionStart)/rate));
+  }
+  const bob=Math.sin(elapsed*1.25+b.phase)*.12,roll=Math.sin(elapsed*.9+b.phase)*.018;
+  return{x:laneX(b.lane,b.z)+b.offset,z:b.z,y:bob,roll,yaw:Math.atan2(laneX(b.lane,b.z+.5)-laneX(b.lane,b.z-.5),1)};
+}
+function movingBox(pool,x,y,z,sx,sy,sz,col,ry=0,rx=0,rz=0){pool.add(x,y,z,sx,sy,sz,col,ry,rx,rz)}
+function updateFleet(){
+  fleetSolid.begin();fleetGlow.begin();fleetWake.begin();
+  boats.forEach((b,bi)=>{
+    const p=boatPose(b,bi),flag=b.kind==='flag',L=flag?13:7,W=flag?4:4,mast=flag?18:8;
+    const cs=C(P.pitch),gold=C('#d9a83e');
+    movingBox(fleetSolid,p.x,p.y+.45,p.z,W,.7,L,cs,p.yaw,0,p.roll);
+    movingBox(fleetSolid,p.x,p.y+1,p.z-L*.32,W+.5,.8,L*.28,cs,p.yaw,0,p.roll);
+    movingBox(fleetSolid,p.x,p.y+1,p.z+L*.32,W+.3,.8,L*.25,cs,p.yaw,0,p.roll);
+    movingBox(fleetSolid,p.x,p.y+1.1,p.z+L*.53,.7,1.2,1.8,gold,p.yaw,0,p.roll);
+    movingBox(fleetSolid,p.x,p.y+1+mast/2,p.z-.42,.38,mast,.38,C(P.pitch),0,0,p.roll);
+    movingBox(fleetSolid,p.x,p.y+mast+.7,p.z-.38,flag?15:6,.28,.35,C(P.pitch));
+    movingBox(fleetSolid,p.x,p.y+mast+.15,p.z-.25,flag?3:1.5,.65,.8,C(b.color));
+    // Pooled horizontal courses: three segments permit a large vanilla diamond.
+    const rows=flag?15:6,open=b.open;
+    for(let r=0;r<rows;r++){
+      const w=flag?(r<5?8.5+r*.9:14):(r<2?4:6);
+      const yy=p.y+mast+.15-r*open*(flag?1:0.72),hh=Math.max(.1,open*(flag?.82:.65));
+      const diamond=flag?Math.max(0,6.2-Math.abs(r-7)*.72):0;
+      const centerW=diamond*w/14,sideW=Math.max(0,(w-centerW)/2);
+      const stripe=(r%2)?b.color:(flag?b.color:P.vanilla);
+      if(sideW>0){movingBox(fleetSolid,p.x-(centerW+sideW)/2,yy,p.z,sideW,hh,.32,C(stripe),0,0,p.roll*.25);movingBox(fleetSolid,p.x+(centerW+sideW)/2,yy,p.z,sideW,hh,.32,C(stripe),0,0,p.roll*.25)}
+      else{movingBox(fleetSolid,p.x-w/2,yy,p.z,w/2,hh,.32,C(stripe));movingBox(fleetSolid,p.x+w/2,yy,p.z,w/2,hh,.32,C(stripe))}
+      movingBox(fleetSolid,p.x,yy,p.z,centerW,hh,.36,C(P.vanilla));
+    }
+    // Forked flat wakes, with no spray.
+    const wakeN=flag?4:2,dx=Math.sin(p.yaw),dz=Math.cos(p.yaw);
+    for(let k=0;k<wakeN;k++)for(const s of[-1,1]){
+      const back=3+k*1.8,fork=s*(.5+k*.32);movingBox(fleetWake,p.x-dx*back+Math.cos(p.yaw)*fork,.09,p.z-dz*back-Math.sin(p.yaw)*fork,flag?1.5:1,.06,2.4,C(k%2?P.jade:'#477f83'),p.yaw);
+    }
+    if(nightFactor>.02){
+      movingBox(fleetGlow,p.x,p.y+mast-5*open,p.z+.25,flag?1.1:.7,flag?1.4:.8,.25,C('#ffb526'));
+      for(let k=0;k<3;k++)movingBox(fleetGlow,p.x+(k%2?.6:-.5),.12,p.z+3+k*2,flag?1.5:1,.07,1.4,C(k===1?'#ffd07a':'#d77b43'));
+    }
+  });
+  if((mode==='sailing'||mode==='returning')&&elapsed-transitionStart>=3.2){mode=sailTarget?'holding':'harbour';transitionFrom=null}
+  fleetSolid.end(true);fleetGlow.end(true);fleetWake.end(true);
+}
+
+// Herons, frogs, a pole ferryman and fireflies use their own reserved pools.
+const herons=Array.from({length:5},(_,i)=>({x:(i-2)*31,z:-12-i*11,phase:i*1.7}));
+const frogs=Array.from({length:12},(_,i)=>({x:(i%2?1:-1)*(35+(i%4)*8),z:28+i*4,phase:i*.73}));
+function updateWildlife(){
+  wildSolid.begin();wildGlow.begin();
+  herons.forEach((h,i)=>{
+    const x=h.x+Math.sin(elapsed*.12+h.phase)*18,z=h.z+Math.cos(elapsed*.1+h.phase)*13,y=19+i*2+Math.sin(elapsed*.7+h.phase)*2;
+    const flap=Math.sin(elapsed*5+h.phase)*.65,ang=Math.atan2(Math.cos(elapsed*.12+h.phase),Math.sin(elapsed*.1+h.phase));
+    movingBox(wildSolid,x,y,z,2.2,.7,.8,C('#d8d7c4'),ang);movingBox(wildSolid,x,y+1.8,z+.7,.35,3.4,.35,C('#e7e2ca'),ang,0,-.25);
+    movingBox(wildSolid,x,y+3.5,z+1,.7,.55,.6,C('#e7e2ca'),ang);movingBox(wildSolid,x+.7,y+3.5,z+1.2,1.1,.18,.18,C('#d7a74d'),ang);
+    for(const s of[-1,1]){movingBox(wildSolid,x+s*1.8,y+.3+flap*s,z,3.4,.18,1,C('#b8c5bd'),ang,0,s*flap);movingBox(wildSolid,x+s*3.4,y+.3+flap*s*1.4,z-.3,2.2,.16,.8,C('#879f98'),ang,0,s*flap)}
+    for(const s of[-1,1])movingBox(wildSolid,x+s*.35,y-1.5,z,.12,2.4,.12,C('#6f6250'),ang);
+  });
+  // One ferryman poling beneath the western village walks.
+  const fx=-67+Math.sin(elapsed*.18)*12,fz=18+Math.cos(elapsed*.18)*7;
+  movingBox(wildSolid,fx,.45,fz,2.2,.7,6,C(P.pitch),.4);movingBox(wildSolid,fx,2,fz,.7,2.4,.7,C('#806047'),.4);movingBox(wildSolid,fx,3.4,fz,.65,.65,.65,C('#d5b98a'),.4);
+  movingBox(wildSolid,fx+1,2.2,fz+1,.16,6,.16,C(P.band),.4,0,.35);
+  frogs.forEach((f,i)=>{
+    const u=(elapsed*.45+f.phase)%1,jump=Math.sin(u*Math.PI),x=f.x+Math.sin(f.phase)*4*u,z=f.z+5*u,y=.3+jump*2.2;
+    movingBox(wildSolid,x,y,z,.75,.45,.9,C('#6f9b45'),f.phase);movingBox(wildSolid,x,y+.35,z+.35,.5,.35,.5,C('#91ad52'),f.phase);
+  });
+  for(let i=0;i<48;i++){
+    const t=nearTrees[(i*7)%nearTrees.length];if(!t)continue;const x=t.x+Math.sin(elapsed*.7+i)*5,z=t.z+Math.cos(elapsed*.53+i*2)*5,y=Math.max(1,columnHeight(t.x,t.z))+1.5+(i%5)*.7+Math.sin(elapsed+i)*.4;
+    if(nightFactor>.05)movingBox(wildGlow,x,y,z,.18+.08*Math.sin(elapsed*3+i),.18,.18,C('#d9ed75'));
+  }
+  wildSolid.end(true);wildGlow.end(true);
+}
+
+const rippleSeeds=Array.from({length:72},(_,i)=>({lane:i%3,off:(rnd()-.5)*15,phase:rnd()*100,speed:2+rnd()*3}));
+function updateAtmosphere(){
+  atmoSolid.begin();atmoMist.begin();
+  rippleSeeds.forEach((r,i)=>{
+    const z=8+((r.phase+elapsed*r.speed)%92),x=laneX(r.lane,z)+r.off;
+    const moon=r.lane===1&&i%2===0;
+    if(moon&&nightFactor<.03)return;
+    const col=moon?C('#78a9d2'):(i%5===0?C('#b5dac2'):C(i%3?P.jade:'#6f9b8d'));
+    movingBox(atmoSolid,x,.1,z,moon?5+(i%5)*1.3:1.5+(i%4)*.55,.055,moon?.5:.22,col);
+  });
+  // Broad, cool, staggered moon glint in the open middle channel.
+  if(nightFactor>.03)for(let i=0;i<18;i++){const z=14+i*4.2,x=Math.sin(i*2.3)*4;movingBox(atmoSolid,x,.13,z,5+(i%5)*1.7,.06,.65,C(i%2?'#91b9df':'#527fa9'))}
+  // Castle pennants and the turning scoop wheel.
+  for(let i=0;i<7;i++){
+    const x=-36+i*12,y=i%2?30:43,z=i%2?10:-4,w=2+Math.sin(elapsed*2+i)*.35;
+    movingBox(atmoSolid,x,y,z,w,.8,.18,C(i%2?P.saffron:P.vermilion),0,0,Math.sin(elapsed*2+i)*.08);
+  }
+  for(let i=0;i<12;i++){const a=i*Math.PI/6+elapsed*.45,x=wheel.x+Math.cos(a)*2.2,y=wheel.y+Math.sin(a)*2.2;movingBox(atmoSolid,x,y,wheel.z,.45,1.25,.7,C(P.pitch),0,0,a)}
+  for(let i=0;i<32;i++){
+    const z=-48-(i%8)*13,x=(i%2?-1:1)*(35+(i%5)*17)+Math.sin(elapsed*.08+i)*4;
+    movingBox(atmoMist,x,4+(i%5),z,14+(i%4)*5,.45,1.4,C('#b5dac2'));
+  }
+  atmoSolid.end(true);atmoMist.end(true);
+}
+
+const nightBtn=document.getElementById('night'),orbitBtn=document.getElementById('orbit');
+let autoOrbit=false;
+nightBtn.addEventListener('click',()=>{const nightNow=timeTarget===0||timeTarget===1||(timeTarget===time&&(time<.2||time>.8));timeFrom=time;timeTarget=nightNow?.5:(time>.5?1:0);timeStart=elapsed;timeMoving=true;nightBtn.classList.toggle('active',timeTarget===0||timeTarget===1)});
+orbitBtn.addEventListener('click',()=>{autoOrbit=!autoOrbit;controls.autoRotate=autoOrbit;controls.enableDamping=!autoOrbit;orbitBtn.classList.toggle('active',autoOrbit)});
+renderer.domElement.addEventListener('pointerdown',()=>{if(autoOrbit){autoOrbit=false;controls.autoRotate=false;controls.enableDamping=true;orbitBtn.classList.remove('active')}});
+nightBtn.classList.toggle('active',time===0||time===1);
+
+function updateLighting(){
+  d=.5-.5*Math.cos(2*Math.PI*time);nightFactor=clamp((.48-d)/.48);
+  const noon=C('#ffe0ad'),moon=C('#94baff');key.color.copy(moon).lerp(noon,d);
+  const peach=Math.exp(-Math.pow((time-.73)/.055,2));if(peach>.01)key.color.lerp(C('#ffad78'),peach*.85);
+  key.intensity=lerp(.72,2.65,d)*(1-peach*.18);
+  key.position.set(-140,lerp(58,125,d)-peach*65,80);
+  hemi.color.copy(C('#52598e')).lerp(C('#c1cced'),d);hemi.groundColor.copy(C('#292234')).lerp(C('#967862'),d);hemi.intensity=lerp(.48,1.68,d);
+  const top=C('#0c0e25').lerp(C('#202948'),d),bottom=C('#263956').lerp(C('#b5dac2'),d);
+  document.body.style.background=`linear-gradient(to bottom,${top.getStyle()} 0%,${bottom.getStyle()} 82%,${bottom.getStyle()} 100%)`;
+  scene.fog.color.copy(bottom);starMat.opacity=nightFactor*.9;mistMat.opacity=.08+nightFactor*.035;
+  for(const e of glowEntries)glows.mesh.setColorAt(e.i,tmpColor.copy(e.day).lerp(e.night,nightFactor));
+  if(glows.mesh.instanceColor)glows.mesh.instanceColor.needsUpdate=true;
+}
+const tmpColor=new THREE.Color();
+updateLighting();
+
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(innerWidth,innerHeight)});
+let last=performance.now();
+function animate(now){
+  const dt=Math.max(0,(now-last)/1000);last=now;elapsed+=dt;
+  if(timeMoving){const u=clamp((elapsed-timeStart)/3);time=lerp(timeFrom,timeTarget,smooth(u));updateLighting();if(u>=1){time=timeTarget;timeMoving=false;updateLighting()}}
+  controls.update(dt);
+  const zoomDelta=camera.position.distanceTo(controls.target)-216;scene.fog.near=230+zoomDelta;scene.fog.far=365+zoomDelta;
+  updateFleet();updateWildlife();updateAtmosphere();
+  renderer.render(scene,camera);requestAnimationFrame(animate);
+}
+const staticTotal=solids.mesh.count+glows.mesh.count+stars.mesh.count+mists.mesh.count+1;
+const movingTotal=movingPools.reduce((n,b)=>n+b.cap,0);
+console.info(`Reedrudder voxels — static: ${staticTotal}, moving reserved: ${movingTotal}, total: ${staticTotal+movingTotal}`,counts);
+window.__diorama={scene,camera,renderer};
+requestAnimationFrame(animate);
+</script>
+</body>
+</html>

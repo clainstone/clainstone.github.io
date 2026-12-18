@@ -1,0 +1,1016 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Reedrudder Castle</title>
+<style>
+  :root{--inset:1.25vw;--ui:0.0520833333vw}
+  *{box-sizing:border-box}
+  html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#202948}
+  body{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+  #scene{position:fixed;inset:0;width:100vw;height:100vh;display:block;touch-action:none;cursor:grab}
+  #scene:active{cursor:grabbing}
+  #titleCard{position:fixed;left:var(--inset);bottom:calc(var(--inset) + 2.083333vw + 0.625vw);pointer-events:none;color:white;text-shadow:0 2px 8px #071019aa;z-index:2}
+  .eyebrow{font-size:calc(11 * var(--ui));letter-spacing:calc(3.2 * var(--ui));font-weight:600;color:#f5cb92;white-space:nowrap}
+  #timeReadout{font-size:calc(10 * var(--ui));letter-spacing:calc(1.8 * var(--ui));color:#f5cb92;opacity:.82;margin-top:calc(5 * var(--ui));white-space:nowrap}
+  h1{font-family:Georgia,"Times New Roman",serif;font-size:calc(58 * var(--ui));line-height:1.02;margin:calc(7 * var(--ui)) 0 0;font-weight:700;letter-spacing:calc(-1.2 * var(--ui));white-space:nowrap}
+  #controls{position:fixed;left:var(--inset);bottom:var(--inset);display:flex;gap:calc(8 * var(--ui));z-index:3;pointer-events:none}
+  button{pointer-events:auto;height:calc(40 * var(--ui));padding:0 calc(17 * var(--ui));border:1px solid #f5cb9226;border-radius:999px;background:#101923b8;color:#f4ead7;font:calc(14 * var(--ui))/1 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;letter-spacing:.02em;cursor:pointer;backdrop-filter:blur(5px);transition:border-color .2s,background .2s,color .2s;white-space:nowrap}
+  button:hover{background:#26303ab8;border-color:#f5cb9266}
+  button.active{border-color:#c77b4d;color:#ffe6aa;background:#2b2524c9;box-shadow:0 0 0 1px #c77b4d22 inset}
+  button:focus-visible{outline:2px solid #f5cb92;outline-offset:3px}
+</style>
+<script type="importmap">{"imports":{"three":"./lib/three.module.js","three/addons/":"./lib/addons/"}}</script>
+</head>
+<body>
+<canvas id="scene"></canvas>
+<div id="titleCard">
+  <div class="eyebrow">INTERACTIVE VOXEL LANDSCAPE</div>
+  <div id="timeReadout">12:00 · HIGH WATER</div>
+  <h1>Reedrudder Castle</h1>
+</div>
+<div id="controls">
+  <button id="sailButton" type="button">Set sail</button>
+  <button id="dayButton" type="button">Day / Night</button>
+  <button id="orbitButton" type="button">Auto-orbit</button>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// Reedrudder is generated entirely from unit voxels.  The three instanced
+// batches keep the CPU rasteriser's draw-call count deliberately small.
+const canvas = document.getElementById('scene');
+const renderer = new THREE.WebGLRenderer({canvas, antialias:false, alpha:true, powerPreference:'high-performance'});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setSize(window.innerWidth, window.innerHeight, false);
+renderer.setClearColor(0x000000, 0);
+renderer.toneMapping = THREE.NoToneMapping;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0xb5dac2, 230, 365);
+const camera = new THREE.PerspectiveCamera(42, window.innerWidth/window.innerHeight, 0.5, 700);
+const target = new THREE.Vector3(0,16,0);
+const baseDistance = 216;
+const elevation = THREE.MathUtils.degToRad(19);
+camera.position.set(0, target.y + Math.sin(elevation)*baseDistance, target.z + Math.cos(elevation)*baseDistance);
+camera.lookAt(target);
+const controls = new OrbitControls(camera, canvas);
+controls.target.copy(target);
+controls.enableDamping = true;
+controls.dampingFactor = 0.065;
+controls.minDistance = 90;
+controls.maxDistance = 310;
+controls.minPolarAngle = THREE.MathUtils.degToRad(22);
+controls.maxPolarAngle = THREE.MathUtils.degToRad(78);
+controls.autoRotate = false;
+controls.autoRotateSpeed = 5/6; // five degrees per second when update receives seconds
+controls.update(0);
+
+const hemi = new THREE.HemisphereLight(0xc1cced, 0x967862, 1.25);
+scene.add(hemi);
+const key = new THREE.DirectionalLight(0xffe0ad, 2.0);
+key.position.set(-140,140,90);
+scene.add(key);
+
+// Deterministic random source: every grove, brick and reed is repeatable.
+let randomState = 0x6d2b79f5;
+function rnd(){ randomState = (Math.imul(randomState,1664525) + 1013904223) >>> 0; return randomState / 4294967296; }
+function range(a,b){ return a + (b-a)*rnd(); }
+function hash2(x,z){ const n = Math.sin(x*127.1+z*311.7)*43758.5453; return n-Math.floor(n); }
+function clamp(v,a=0,b=1){ return Math.max(a,Math.min(b,v)); }
+function smooth(v){ v=clamp(v); return v*v*(3-2*v); }
+function lerp(a,b,t){ return a+(b-a)*t; }
+const C = {
+  bark:0x54383a, knee:0x754a36, deep:0x133e3c, middle:0x296352, lime:0x91a94d, moss:0x81936a,
+  silt:0xbb6342, water:0x113d49, jade:0x32736b, brick:0xbe5036, oxblood:0x803735,
+  band:0xf5cb92, copper:0x238179, seam:0x67b799, pitch:0x30222a,
+  vermilion:0xff4926, saffron:0xffb526, vanilla:0xffe6aa, black:0x17171d, gold:0xffc85a,
+  reed:0x9b8150, wood:0x6b4934, white:0xffe6aa, coral:0xff7355
+};
+function color(hex, jitter=0.06){ return new THREE.Color(hex).multiplyScalar(1+range(-jitter,jitter)); }
+function mixColor(a,b,t){ return new THREE.Color(a).lerp(new THREE.Color(b),clamp(t)); }
+
+const unitBox = new THREE.BoxGeometry(1,1,1);
+const _m = new THREE.Matrix4();
+const _q = new THREE.Quaternion();
+const _e = new THREE.Euler();
+const _p = new THREE.Vector3();
+const _s = new THREE.Vector3();
+const _c = new THREE.Color();
+
+class StaticBatch {
+  constructor(){
+    this.groups = {solid:[], glow:[], stars:[]};
+    this.counts = {fine:0,coarse:0,forest:0,castle:0,settlement:0,water:0,detail:0};
+    this.caps = {fine:3200,coarse:2800,forest:4800,castle:2800,settlement:800,water:600,detail:1000};
+    this.total = 0;
+  }
+  add(p,s,c,category='detail',group='solid',night=null,rotation=null){
+    // A few assembly helpers pass their rotation in the group position; keep
+    // that shorthand while retaining one explicit instance format.
+    if(Array.isArray(group)){ rotation=night||group; group='solid'; night=null; }
+    else if(Array.isArray(night)&&!rotation){ rotation=night; night=null; }
+    if(this.total>=16000 || (this.counts[category]||0)>=(this.caps[category]||0)) return false;
+    this.groups[group].push({p:[...p],s:[...s],c:c.clone(),night:night?night.clone():null,rotation:rotation?[...rotation]:null});
+    this.counts[category]++;
+    this.total++;
+    return true;
+  }
+  make(group, material){
+    const items=this.groups[group];
+    const mesh=new THREE.InstancedMesh(unitBox,material,Math.max(1,items.length));
+    mesh.count=items.length;
+    mesh.frustumCulled=false;
+    items.forEach((it,i)=>{
+      _p.set(...it.p); _s.set(...it.s);
+      if(it.rotation){ _e.set(...it.rotation); _q.setFromEuler(_e); } else _q.identity();
+      _m.compose(_p,_q,_s); mesh.setMatrixAt(i,_m); mesh.setColorAt(i,it.c);
+    });
+    mesh.instanceMatrix.needsUpdate=true;
+    if(mesh.instanceColor) mesh.instanceColor.needsUpdate=true;
+    scene.add(mesh);
+    return mesh;
+  }
+}
+const statics = new StaticBatch();
+let staticSolid, staticGlow, staticStars;
+
+class DynamicBatch {
+  constructor(capacity,material){
+    this.capacity=capacity; this.n=0;
+    this.mesh=new THREE.InstancedMesh(unitBox,material,capacity);
+    this.mesh.count=0; this.mesh.frustumCulled=false;
+    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    scene.add(this.mesh);
+  }
+  begin(){this.n=0;}
+  add(p,s,c,rotation=null){
+    if(this.n>=this.capacity) return;
+    const i=this.n++;
+    _p.set(...p); _s.set(...s);
+    if(rotation){_e.set(...rotation);_q.setFromEuler(_e);}else _q.identity();
+    _m.compose(_p,_q,_s); this.mesh.setMatrixAt(i,_m); this.mesh.setColorAt(i,c&&c.isColor?c:new THREE.Color(c));
+  }
+  end(){
+    this.mesh.count=this.n; this.mesh.instanceMatrix.needsUpdate=true;
+    if(this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate=true;
+  }
+}
+const movingSolid = new DynamicBatch(960,new THREE.MeshLambertMaterial({color:0xffffff}));
+const movingGlow = new DynamicBatch(180,new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.88,depthWrite:false}));
+const movingMist = new DynamicBatch(60,new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.14,depthWrite:false}));
+
+// Plan geometry.  The three lanes are also the only places where the fleet may travel.
+function laneCentres(z){
+  if(z>=62){ const t=clamp((z-62)/34); return [-72*t-59*(1-t),0,72*t+59*(1-t)]; }
+  const t=clamp((z-10)/52); return [-26-33*t,0,26+33*t];
+}
+function laneHalf(z){ return z>26?13:10; }
+function channelDistance(x,z){
+  if(z< -32){
+    const t=clamp((-32-z)/64);
+    const centres=[-26+18*t,0,26-18*t];
+    let d=1e9;
+    for(let i=0;i<3;i++){ const cx=centres[i]+Math.sin(z*.075+i*2.1)*4; d=Math.min(d,Math.abs(x-cx)-8); }
+    return d;
+  }
+  if(z<10) return 1e9;
+  // The gate mouths open into one broad pool before the lanes separate.
+  if(z>10&&z<26&&Math.abs(x)<44) return -1;
+  const centres=laneCentres(z), half=laneHalf(z);
+  let d=1e9;
+  for(const cx of centres) d=Math.min(d,Math.abs(x-cx)-half);
+  return d;
+}
+function creekDistance(x,z){
+  if(z< -96 || z>96) return 1e9;
+  const left=-49+8*Math.sin(z*.065+1.4);
+  const right=49+8*Math.sin(z*.058-0.8);
+  return Math.min(Math.abs(x-left),Math.abs(x-right))-1.25;
+}
+function inCastle(x,z,pad=0){ return x>=-44-pad&&x<=44+pad&&z>=-32-pad&&z<=10+pad; }
+function terrainHeight(x,z){
+  const n=Math.sin(x*.105+z*.071)*.72+Math.sin(x*.23-z*.13)*.42+(hash2(Math.floor(x*2),Math.floor(z*2))-.5)*.65;
+  let h=3.25+n;
+  if((Math.sin(x*.19+z*.16)>0.72)) h-=1.0;
+  return clamp(h,2.0,5.0);
+}
+function isLand(x,z){
+  if(inCastle(x,z)) return false;
+  if(channelDistance(x,z)<0 || creekDistance(x,z)<0) return false;
+  return true;
+}
+function groundAt(x,z){ return isLand(x,z)?terrainHeight(x,z):1.2; }
+
+// Two hundred cells are replaced by sixteen unit columns each.  Selection is
+// concentrated at the gate mouths, village landings and the two island tips.
+const cellKeys=[];
+for(let i=0;i<48;i++)for(let j=0;j<48;j++){
+  const x=-94+i*4,z=-94+j*4;
+  if(isLand(x,z)) cellKeys.push({i,j,x,z});
+}
+const refined=new Set();
+const refinableKeys=cellKeys.filter(c=>{
+  for(let a=0;a<4;a++)for(let b=0;b<4;b++) if(!isLand(c.x-1.5+a,c.z-1.5+b)) return false;
+  return true;
+});
+function refineNear(x,z,amount){
+  const candidates=refinableKeys.filter(c=>!refined.has(c.i+','+c.j)).sort((a,b)=>{
+    const da=(a.x-x)**2+(a.z-z)**2+hash2(a.i,a.j)*18;
+    const db=(b.x-x)**2+(b.z-z)**2+hash2(b.i,b.j)*18;
+    return da-db;
+  });
+  for(const c of candidates){ if(amount<=0)break; refined.add(c.i+','+c.j); amount--; }
+}
+refineNear(-26,12,40); refineNear(0,12,40); refineNear(26,12,40);
+refineNear(-67,18,30); refineNear(70,8,30); refineNear(-72,96,10); refineNear(72,96,10);
+for(const c of refinableKeys){ if(refined.size>=200)break; refined.add(c.i+','+c.j); }
+
+let strataExtra=0;
+function column(x,z,size,h,fine=false){
+  const nearWater=channelDistance(x,z)<2||creekDistance(x,z)<2;
+  const split=(nearWater||rnd()<0.10)&&strataExtra<500;
+  if(split){
+    strataExtra++;
+    const cap=nearWater?.38:.55;
+    statics.add([x,(-5+h-cap)/2,z],[size,h-cap+5,size],color(nearWater?C.silt:0x4b493b),fine?'fine':'coarse');
+    statics.add([x,h-cap/2,z],[size,cap,size],color(nearWater?C.moss:C.middle),fine?'fine':'coarse');
+  }else{
+    statics.add([x,(-5+h)/2,z],[size,h+5,size],color(nearWater?C.silt:(h<2.8?C.knee:C.middle)),fine?'fine':'coarse');
+  }
+}
+for(let i=0;i<48;i++)for(let j=0;j<48;j++){
+  const key=i+','+j, x=-94+i*4, z=-94+j*4;
+  if(refined.has(key)){
+    // Only wholly dry cells are refined, preserving exactly 3,200 fine columns.
+    let dry=true;
+    for(let a=0;a<4;a++)for(let b=0;b<4;b++) if(!isLand(x-1.5+a,z-1.5+b)) dry=false;
+    if(!dry) continue;
+    for(let a=0;a<4;a++)for(let b=0;b<4;b++){
+      const xx=x-1.5+a,zz=z-1.5+b;
+      if(isLand(xx,zz)) column(xx,zz,1,terrainHeight(xx,zz),true);
+    }
+  }else if(isLand(x,z)) column(x,z,4,terrainHeight(x,z),false);
+}
+
+// Long, low islets continue the wooded square boundary into the fog.  They are
+// deliberately broken into small shelves rather than a visible earth plinth.
+function islet(x,z,w,d){
+  statics.add([x,.45,z],[w,1,d],color(0x4b493b), 'coarse');
+  statics.add([x,1.08,z],[w*.92,.28,d*.92],color(C.middle),'coarse');
+  statics.add([x-w*.32,1.3,z+d*.18],[w*.28,.5,d*.55],color(C.moss),'coarse');
+}
+const horizonTrees=[];
+for(let k=0;k<6;k++){
+  const x=-100+k*40,z=-112;
+  islet(x,z,32,9);
+  for(let n=0;n<5;n++) horizonTrees.push({x:x+range(-12,12),z:z+range(-2.5,2.5),h:range(20,34),horizon:true});
+}
+for(const side of [-1,1])for(let k=0;k<4;k++){
+  const x=side*110,z=-63+k*42;
+  islet(x,z,9,30);
+  for(let n=0;n<3;n++) horizonTrees.push({x:x+range(-2,2),z:z+range(-11,11),h:range(19,32),horizon:true});
+}
+for(let k=0;k<4;k++){
+  const x=-75+k*50,z=112;
+  islet(x,z,34,8);
+  for(let n=0;n<3;n++) horizonTrees.push({x:x+range(-12,12),z:z+range(-2,2),h:range(14,24),horizon:true});
+}
+// A few irregular horizon shelves share the strata/horizon allowance.
+for(let k=0;k<70;k++){
+  const a=range(0,Math.PI*2),r=range(105,145);
+  statics.add([Math.cos(a)*r,.35,Math.sin(a)*r],[range(5,16),.7,range(3,9)],color(0x3c4938),'coarse',[0,0,0],[0,a,0]);
+}
+
+// Forest: 300 six-box background trees and 120 twenty-box nearer giants.
+const treePositions=[];
+function treeAllowed(x,z,r,horizon=false){
+  if(horizon) return true;
+  if(!isLand(x,z)||inCastle(x,z,r+2)) return false;
+  if(z>8 && channelDistance(x,z)<r+2) return false;
+  if(creekDistance(x,z)<r+1) return false;
+  // Crowns may overlap like a real flooded wood; only trunks need breathing room.
+  for(const t of treePositions) if((t.x-x)**2+(t.z-z)**2<4.2*4.2) return false;
+  return true;
+}
+function placeBackground(count,horizon=false){
+  let made=0,tries=0;
+  while(made<count&&tries<12000){
+    tries++;
+    let x,z;
+    if(horizon){ const t=horizonTrees[made%horizonTrees.length]; x=t.x+range(-2,2); z=t.z+range(-2,2); }
+    else { x=range(-96,96); z=range(-96,96); }
+    const foreground=!horizon&&z>48;
+    const r=foreground?range(3.5,5):range(6,8.5);
+    if(!treeAllowed(x,z,r,horizon)) continue;
+    const h=horizon?range(19,34):(foreground?range(7,12):range(16,31));
+    addBackgroundTree(x,z,h,r,horizon);
+    treePositions.push({x,z,r}); made++;
+  }
+}
+function addBackgroundTree(x,z,h,r,horizon=false){
+  const g=horizon?1.25:terrainHeight(x,z);
+  const trunkH=h*.72;
+  statics.add([x,g+trunkH/2,z],[1.35,trunkH,1.35],color(C.bark),'forest');
+  statics.add([x-1.5,g+.65,z],[3.4,1.3,2.1],color(C.knee),'forest');
+  statics.add([x+1.4,g+.55,z+.5],[3.1,1.1,2.4],color(C.knee),'forest');
+  const w=r*2,d=r*1.65;
+  statics.add([x,g+h*.73,z],[w,3.2,d],color(C.deep),'forest');
+  statics.add([x+r*.22,g+h*.86,z-.4],[w*.78,3.1,d*.78],color(C.middle),'forest');
+  statics.add([x-r*.18,g+h*.97,z+.3],[w*.46,2.2,d*.46],color(C.lime),'forest');
+}
+function addNearTree(x,z,h,r,index){
+  const g=terrainHeight(x,z), young=h<14;
+  const trunkH=h*.72;
+  // Five buttresses and a fluted bole leave a dark window beneath the crown.
+  for(let k=0;k<5;k++){
+    const a=k*Math.PI*2/5+index*.37, rr=young?1.4:2.5;
+    statics.add([x+Math.cos(a)*rr,g+.65,z+Math.sin(a)*rr],[young?2:3.8,1.3,young?1.6:2.5],color(C.knee),'forest',[0,-a,0]);
+  }
+  statics.add([x,g+trunkH/2,z],[young?1.1:1.65,trunkH,young?1.1:1.65],color(C.bark),'forest');
+  for(let k=0;k<3;k++){
+    const yy=g+h*(.48+k*.09), a=index+k*2.1;
+    statics.add([x+Math.cos(a)*2.2,yy,z+Math.sin(a)*2.2],[young?3.5:6.5,.75,1.0],color(C.bark),'forest',[0,-a,0]);
+  }
+  const w=young?r*1.35:r*2, d=young?r*1.1:r*1.65;
+  statics.add([x,g+h*.72,z],[w,3.0,d],color(C.deep),'forest');
+  statics.add([x+r*.25,g+h*.82,z-.4],[w*.82,3.0,d*.82],color(C.middle),'forest');
+  statics.add([x-r*.18,g+h*.90,z+.4],[w*.60,2.8,d*.60],color(C.deep),'forest');
+  statics.add([x+r*.12,g+h*.97,z],[w*.38,2.1,d*.38],color(C.middle),'forest');
+  statics.add([x-w*.28,g+h*.94,z+d*.18],[w*.22,1.2,d*.22],color(C.lime),'forest');
+  for(let k=0;k<2;k++) statics.add([x-w*.28+k*1.1,g+h*(.90+k*.045),z+d*.18],[w*.18,.8,d*.18],new THREE.Color(C.lime),'forest');
+  for(let k=0;k<2;k++) statics.add([x+(k?1:-1)*w*.27,g+h*.63,z+d*.22],[.45,range(3,6),.45],color(C.moss),'forest');
+  for(let k=0;k<2;k++) statics.add([x+(k?2.8:-2.5),g+1.5,z+(k?1.8:-1.4)],[young?.8:1.2,young?2:3.6,young?.8:1.2],color(C.knee),'forest');
+}
+function placeNear(count){
+  let made=0,tries=0;
+  while(made<count&&tries<18000){
+    tries++;
+    let x,z,h;
+    if(made<24){ // explicit side groves frame the middle channel
+      const side=made%2?-1:1; x=side*range(82,96); z=range(-18,18); h=range(36,46);
+    }else if(made<48){ // broken rear skyline
+      x=range(-94,94); z=range(-96,-38); h=range(32,46);
+    }else if(made<72){ // low foreground tongues keep the gates visible
+      const side=made%2?-1:1; x=side*range(72,96); z=range(66,94); h=range(7,12);
+    }else{
+      const side=rnd()<.5?-1:1; x=side*range(55,96); z=range(-90,90); h=range(24,44);
+    }
+    if(z>48) h=range(7,12);
+    const r=z>48?range(3.5,5):range(5.5,8);
+    if(!treeAllowed(x,z,r,false)) continue;
+    addNearTree(x,z,h,r,made); treePositions.push({x,z,r}); made++;
+  }
+}
+placeNear(120);
+placeBackground(240,false);
+placeBackground(60,true);
+
+// Understory fills the remaining forest allowance: knees, reeds, flowers and
+// tiny kingfishers, all seated on the actual terrain steps.
+let under=0;
+function understory(){
+  while(statics.counts.forest<4800 && under<12000){
+    under++;
+    const x=range(-96,96),z=range(-96,96);
+    if(!isLand(x,z)||inCastle(x,z,2)) continue;
+    const g=terrainHeight(x,z), kind=under%6;
+    if(kind===0){
+      statics.add([x,g+1.5,z],[range(.8,1.8),range(2,4.5),range(.8,1.8)],color(C.knee),'forest');
+    }else if(kind===1){
+      for(let k=0;k<3;k++) statics.add([x+k*.55,g+1.5,z],[.28,3, .28],color(C.lime),'forest');
+    }else if(kind===2){
+      statics.add([x,g+1,z],[.22,2,.22],color(C.moss),'forest');
+      statics.add([x,g+2.1,z],[.65,.45,.65],color(C.white),'forest');
+    }else if(kind===3){
+      statics.add([x,g+1.1,z],[1.8,.7,1],color(0x24534f),'forest');
+      statics.add([x+.8,g+1.5,z],[.7,.7,.7],color(C.coral),'forest');
+      statics.add([x+1.4,g+1.1,z],[1.1,.35,.5],color(C.bark),'forest');
+    }else if(kind===4){
+      statics.add([x,g+.45,z],[range(1,3),.5,range(1,2.5)],color(C.moss),'forest');
+    }else{
+      statics.add([x,g+1.2,z],[.35,2.4,.35],color(C.knee),'forest');
+      statics.add([x+.4,g+2.2,z],[.4,.4,.4],color(C.lime),'forest');
+    }
+  }
+}
+understory();
+
+// Castle on black piles.  Openings are cut as actual gaps between brick runs.
+function box(p,s,c,cat='castle',group='solid',night=null,rot=null){ return statics.add(p,s,color(c),cat,group,night?color(night):null,rot); }
+function glowBox(p,s,day,night,cat='castle'){ statics.add(p,s,color(day,0),cat,'glow',color(night,0)); }
+// Piles are omitted in all three through-lanes, leaving dark water below.
+for(let x=-42;x<=42;x+=4)for(let z=-30;z<=8;z+=4){
+  if([ -26,0,26 ].some(cx=>Math.abs(x-cx)<9)) continue;
+  box([x,6,z],[1.25,12,1.25],C.black);
+  box([x,12.2,z],[1.6,.5,1.6],C.pitch);
+}
+// Solid front piers: the clear openings are exactly eighteen units wide.
+const pierIntervals=[[-44,-35],[-17,-9],[9,17],[35,44]];
+for(const [a,b] of pierIntervals){
+  box([(a+b)/2,6.5,10],[b-a,13,4],C.brick);
+  box([(a+b)/2,12.7,10],[b-a+.4,.6,4.4],C.band);
+  for(let x=a+1;x<b;x+=4) box([x,5.8,12.1],[1.1,11.6,.45],C.black);
+}
+// Front wall rows are merged into runs around the stepped arches.
+for(let y=13;y<25;y+=2){
+  const t=clamp((y-13)/6), half=y<19?9*Math.sqrt(Math.max(0,1-t*t)):0;
+  let runStart=-44;
+  for(let x=-44;x<=44;x+=2){
+    const open=[-26,0,26].some(cx=>Math.abs(x-cx)<half+1);
+    if(open||x===44){
+      if(x>runStart) box([(runStart+x)/2,y+1,10],[x-runStart,2,2],(y===13?C.band:C.brick));
+      runStart=x+2;
+    }
+  }
+}
+// Pale spring courses and the continuous battlement.
+for(const [a,b] of pierIntervals){
+  box([(a+b)/2,13.1,12.1],[b-a,.55,.6],C.band);
+  box([(a+b)/2,18.8,12.1],[b-a,.45,.6],C.band);
+}
+box([0,26,10],[88,2,3],C.brick);
+for(let x=-42;x<=42;x+=4) box([x,28.2,10],[2,3.4,2.4],x%8===0?C.oxblood:C.brick);
+box([0,25,12],[88,.45,.55],C.band);
+for(const x of [-38,-14,14,38]){
+  box([x,24.2,12.2],[1.1,1.1,3],C.copper);
+  box([x,24.8,13.6],[1.35,.35,1.1],C.seam);
+}
+// Side and rear walls, with broad merged brick runs and oxblood repairs.
+for(const side of [-1,1])for(let z=-30;z<10;z+=4){
+  box([side*44,18.5,z+2],[2,13,4],hash2(z,side)>.75?C.oxblood:C.brick);
+  box([side*44,25,z+2],[2.4,.6,4.2],C.band);
+}
+for(let x=-42;x<=42;x+=4) box([x,18.5,-32],[4,13,2],C.brick);
+// Rear courts and covered fighting walks.
+for(const side of [-1,1]){
+  box([side*25,16.5,-25],[30,1,5],C.pitch);
+  box([side*25,22,-27],[30,1,4],C.copper);
+  for(let x=side*25-13;x<=side*25+13;x+=6){
+    box([x,19.2,-27],[1,6,1],C.brick);
+    glowBox([x,19.2,-26.4],[2.8,3.5,.25],0x17232a,0x17232a);
+    glowBox([x,19.2,-26.1],[.55,1.8,.2],0x17232a,0xffedac);
+  }
+}
+// Two narrow watch halls on the piers between the arches.
+for(const x of [-13,13]){
+  box([x,31,-4],[8,12,10],C.brick);
+  box([x,37,-4],[8.5,.7,10.5],C.band);
+  for(const dx of [-2,2]){
+    for(let k=0;k<4;k++) box([x+dx+(k%2?.6:-.6),38+k*1.1,-4],[3.2-k*.45,1.2,11],k%2?C.copper:C.seam);
+  }
+  for(const dx of [-2,2]) glowBox([x+dx,32,-8.95],[1.1,3,.25],0x17232a,0xffedac);
+  box([x,25.5,-4],[9,1,11],C.pitch);
+}
+// Octagonal end bastions, arrow loops, flared balconies and copper caps.
+for(const side of [-1,1]){
+  const cx=side*44,cz=8;
+  const widths=[5,7,9,9,9,9,9,7,5];
+  widths.forEach((w,k)=>{
+    const z=cz-4+k;
+    box([cx,15,z],[w,30,1],k===0||k===8?C.oxblood:C.brick);
+    box([cx,21.2,z],[w+2,.8,1.4],C.pitch);
+    box([cx,32.2,z],[w,1.4,1.2],k%2?C.copper:C.seam);
+  });
+  for(const y of [14,20,26]) glowBox([cx,y,cz+4.6],[1.1,2.4,.25],0x17232a,0xffedac);
+  box([cx,34,cz],[5,1,5],C.copper);
+}
+// Terraced keep: 32×25 base, stepped-back loggias, copper barrel roof.
+box([0,25.5,-12],[28,21,21],0x9e4435);
+box([0,25.5,0],[32,21,2],C.brick);
+box([0,25.5,-24],[32,21,2],C.brick);
+box([-16,25.5,-12],[2,21,25],C.brick);
+box([16,25.5,-12],[2,21,25],C.brick);
+for(const y of [22,30,36]){
+  box([0,y,1],[33,.65,1],C.band); box([0,y,-25],[33,.65,1],C.band);
+  box([-17,y,-12],[1,.65,26],C.band); box([17,y,-12],[1,.65,26],C.band);
+}
+for(const x of [-10,0,10]){
+  glowBox([x,24,1.05],[5,8,.3],0x17232a,0x17232a);
+  glowBox([x,24,1.28],[.65,2.4,.25],0x17232a,0xffedac);
+  box([x,29.2,1.3],[6,.55,.6],C.band);
+  box([x-3,25,1.3],[.7,9,.7],C.band); box([x+3,25,1.3],[.7,9,.7],C.band);
+}
+box([0,36.5,-12],[32,1,25],C.pitch);
+box([0,42,-12],[26,11,19],0xa84938);
+box([0,42,-2.5],[28,11,2],C.brick);
+for(const x of [-8,0,8]){
+  glowBox([x,41,-1.45],[4.5,6,.3],0x17232a,0x17232a);
+  glowBox([x,41,-1.2],[.6,2,.25],0x17232a,0xffedac);
+  box([x,44.5,-1.2],[5.5,.5,.6],C.band);
+}
+for(const y of [42,48]){
+  box([0,y,-2],[29,.6,1],C.band); box([0,y,-22],[29,.6,1],C.band);
+  box([-14,y,-12],[1,.6,21],C.band); box([14,y,-12],[1,.6,21],C.band);
+}
+box([0,48.5,-12],[28,1,21],C.pitch);
+box([0,52,-12],[20,7,15],C.brick);
+for(const x of [-6,0,6]){
+  glowBox([x,52,-4.45],[3.5,4,.3],0x17232a,0x17232a);
+  glowBox([x,52,-4.2],[.55,1.8,.25],0x17232a,0xffedac);
+}
+for(const y of [49,55]){
+  box([0,y,-4],[22,.55,1],C.band); box([0,y,-20],[22,.55,1],C.band);
+  box([-11,y,-12],[1,.55,17],C.band); box([11,y,-12],[1,.55,17],C.band);
+}
+// Stepped barrel vault, with separate ribs and seam caps.
+for(let x=-10;x<=10;x+=2){
+  const arch=Math.sqrt(Math.max(0,1-(x/12)**2))*8;
+  const y=56+arch;
+  box([x,y,-12],[2,1.1,17],x%4===0?C.seam:C.copper);
+  for(const z of [-19,-12,-5]) box([x,y+.65,z],[2,.35,.65],C.seam);
+}
+box([0,56,-12],[22,1,17],C.copper);
+// Gilded fish on a slender staff, the highest point of the keep.
+box([0,67,-12],[.45,6,.45],C.gold);
+box([0,70,-12],[3.2,1.5,1],C.gold);
+box([-2,70.4,-12],[1.5,2,.7],C.gold);
+box([1.2,70.2,-11.4],[.35,.35,.25],C.black);
+// Asymmetric west rookery and nests.
+box([-20,30,-18],[8,30,8],C.oxblood);
+box([-20,45.5,-18],[9,1,9],C.copper);
+for(let k=0;k<6;k++){
+  const a=k*Math.PI/3;
+  box([-20+Math.cos(a)*3,47,-18+Math.sin(a)*3],[2,.7,1.5],k%2?C.reed:C.band);
+  box([-20+Math.cos(a)*3,47.5,-18+Math.sin(a)*3],[.7,.7,.7],C.black);
+}
+for(const y of [18,24,30,36,42]) glowBox([-24.1,y,-18],[.25,2,1],0x17232a,0xffedac);
+
+// Village walks, five reed-roofed houses at each landing.
+function house(x,z,rot=0){
+  const g=terrainHeight(x,z), floor=g+4;
+  for(const dx of [-2,2])for(const dz of [-3,3]) box([x+dx,g+2,z+dz],[.65,4,.65],C.pitch,'settlement');
+  box([x,floor,z],[5,.55,7],C.wood,'settlement');
+  box([x,floor+1.6,z],[4.6,3,6.6],C.brick,'settlement');
+  glowBox([x,floor+1.8,z+3.35],[1.2,1.4,.2],0x17232a,0xffedac,'settlement');
+  box([x,floor+3.4,z],[6,.55,8],C.reed,'settlement');
+  box([x,floor+4,z],[5,.55,7],C.reed,'settlement');
+  box([x,floor+4.6,z],[4,.55,6],C.reed,'settlement');
+  // Ladder, net and a small canoe make each landing legible.
+  for(const dx of [-.65,.65]) box([x+dx,g+2,z+4],[.18,4,.18],C.wood,'settlement');
+  for(let k=0;k<5;k++) box([x,g+.7+k*.7,z+4],[1.5,.16,.2],C.wood,'settlement');
+  box([x+3.2,floor+1,z-1],[.15,2.5,3],C.moss,'settlement',[0,0,0]);
+  box([x-3.5,g+.35,z+1],[1.4,.6,5],C.pitch,'settlement');
+  box([x-3.5,g+.7,z+1],[.7,.25,4],C.wood,'settlement');
+}
+const villageCentres=[[-67,18],[70,8]];
+const houseOffsets=[[-8,-8],[0,-10],[8,-7],[-7,5],[7,6]];
+for(const [cx,cz] of villageCentres)for(const [dx,dz] of houseOffsets) house(cx+dx,cz+dz);
+function boardwalk(x1,z1,x2,z2,steps=24){
+  const dx=x2-x1,dz=z2-z1,len=Math.hypot(dx,dz),a=Math.atan2(dx,dz);
+  for(let k=0;k<steps;k++){
+    const t=k/(steps-1),x=lerp(x1,x2,t),z=lerp(z1,z2,t),g=Math.max(1,groundAt(x,z));
+    box([x,g+.35,z],[3,.45,len/steps+1],k%4===0?C.wood:C.pitch,'settlement',[0,a,0]);
+    if(k%6===0) box([x,Math.max(.5,g-1),z],[.6,Math.max(1,g+1),.6],C.black,'settlement');
+  }
+  // A raised stepped connection meets the castle side doors.
+  for(let k=0;k<10;k++){
+    const t=k/9,x=lerp(x2,Math.sign(x2)*44,t),z=lerp(z2,-4,t),y=lerp(groundAt(x2,z2)+1,13,t);
+    box([x,y,z],[3,.5,2],C.wood,'settlement');
+  }
+}
+boardwalk(-67,18,-44,-4,28); boardwalk(70,8,44,-4,28);
+// Scoop wheel beside the western walk.
+const wheelX=-52,wheelZ=12,wheelY=5;
+box([wheelX,wheelY,wheelZ],[1,7,1],C.pitch,'settlement');
+for(let k=0;k<12;k++){
+  const a=k*Math.PI/6;
+  box([wheelX,wheelY+Math.cos(a)*3,wheelZ+Math.sin(a)*3],[.7,.7,1.5],k%3===0?C.copper:C.wood,'settlement',[a,0,0]);
+}
+box([wheelX,wheelY,wheelZ],[5,.6,.6],C.wood,'settlement');
+// Pier lanterns and their broken reflections.
+for(let k=0;k<18;k++){
+  const side=k%2?-1:1, x=side*range(48,82),z=range(-2,38),g=Math.max(1,groundAt(x,z));
+  box([x,g+2,z],[.35,4,.35],C.pitch,'settlement');
+  glowBox([x,g+4.2,z],[.75,.9,.75],0x6b4932,0xff9a3c,'settlement');
+  for(let r=0;r<3;r++) glowBox([x+range(-1,1),.08,z+3+r*2],[range(1,3),.12,1],C.water,0xff9a3c,'water');
+}
+
+// Water sheet, jade shallows, duckweed, creeks and lily pads.
+box([0,-.25,0],[520,.5,520],C.water,'water');
+for(let z=12;z<=96;z+=4){
+  const centres=laneCentres(z),half=laneHalf(z);
+  for(const cx of centres)for(const side of [-1,1]){
+    const x=cx+side*(half+1);
+    box([x,.08,z],[2,.16,4],C.jade,'water');
+    if(z%8===0) box([cx+side*(half+3),.16,z+1],[1.1,.18,1.1],C.lime,'water');
+  }
+}
+// Duckweed threads one bank of each narrow creek.
+for(let z=-92;z<=92;z+=4){
+  for(const side of [-1,1]){
+    const cx=side<0?-49+8*Math.sin(z*.065+1.4):49+8*Math.sin(z*.058-.8);
+    box([cx+1.8,.12,z],[.8,.18,2.8],C.lime,'water');
+  }
+}
+// Lily groups sit at the margins, never in the clear sail lanes.
+for(let k=0;k<90;k++){
+  const z=range(14,94),lane=k%3,side=k%2?-1:1,cx=laneCentres(z)[lane],half=laneHalf(z);
+  const x=cx+side*(half+range(3,7));
+  if(!isLand(x,z)) continue;
+  box([x,.18,z],[range(1.2,2.8),.18,range(1.2,2.8)],k%4===0?C.jade:C.middle,'water');
+  if(k%5===0) box([x,.32,z],[.55,.25,.55],C.coral,'water');
+}
+// Broad, staggered blue moon glint in the open middle channel.
+for(let z=20;z<=94;z+=4){
+  const w=4+8*(.5+.5*Math.sin(z*.43));
+  glowBox([Math.sin(z*.11)*2,.1,z],[w,.12,1.2],C.water,0x8fb8ff,'water');
+}
+
+// Stars are tiny boxes, not a texture or a post-processing effect.
+for(let k=0;k<90;k++){
+  const x=range(-210,210),y=range(65,185),z=range(-245,-150);
+  statics.add([x,y,z],[range(.5,1.4),range(.5,1.4),.5],color(0x202948,0),'detail','stars',color(0xd8e5ff,0));
+}
+// Small root and mud accents use the remaining coarse terrain allowance.
+for(let k=0;k<180;k++){
+  const x=range(-96,96),z=range(-96,96);
+  if(!isLand(x,z)||channelDistance(x,z)>8) continue;
+  const g=terrainHeight(x,z);
+  statics.add([x,g+.25,z],[range(1,4),.5,range(1,3)],color(k%3?C.silt:C.moss),'coarse');
+}
+
+// Spend the remaining budget on exposed detail, not buried filler.  Thin
+// courses and panels give the brickwork its broken, hand-laid colour.
+for(let k=0;k<260&&statics.counts.coarse<2800;k++){
+  const a=range(0,Math.PI*2),r=range(106,176);
+  statics.add([Math.cos(a)*r,.28,Math.sin(a)*r],[range(4,15),.55,range(2,7)],color(k%4?0x3c4938:C.middle),'coarse', 'solid',null,[0,a,0]);
+}
+let mudTries=0;
+while(statics.counts.coarse<2800&&mudTries<14000){
+  mudTries++;
+  const x=range(-96,96),z=range(-96,96);
+  if(!isLand(x,z)||inCastle(x,z,2)) continue;
+  if(channelDistance(x,z)>10&&creekDistance(x,z)>8) continue;
+  const g=terrainHeight(x,z);
+  statics.add([x,g+.22,z],[range(1,4),.44,range(1,3)],color(mudTries%5===0?C.silt:(mudTries%3?C.moss:C.middle)),'coarse');
+}
+// Pale stepped arch springs, brick repairs and copper seam caps.
+for(const cx of [-26,0,26]){
+  for(let k=0;k<6;k++){
+    const half=9*Math.sqrt(Math.max(0,1-(k/6)**2));
+    for(const side of [-1,1]) box([cx+side*(half+1),13.5+k,12.25],[1.1,1.05,.6],C.band);
+  }
+  box([cx,19.2,12.25],[3,.6,.6],C.band);
+}
+for(const side of [-1,1])for(let z=-28;z<=8;z+=2)for(const y of [15,19,23,27]){
+  box([side*45.15,y,z],[.3,.45,1.8],y===27?C.copper:C.band);
+}
+for(let x=-40;x<=40;x+=2)for(const y of [15,19,23,27]) box([x,y,-33.15],[1.8,.45,.3],y===27?C.copper:C.band);
+// Additional loggia uprights and roof ribs are real silhouette detail.
+for(const x of [-13,-6,6,13])for(const y of [18,25,32]) box([x,y,1.35],[.65,6,.65],C.band);
+for(const z of [-20,-16,-8,-4])for(let x=-10;x<=10;x+=2){
+  const y=56+Math.sqrt(Math.max(0,1-(x/12)**2))*8;
+  box([x,y+.9,z],[2,.3,.5],C.seam);
+}
+let castleDetail=0;
+while(statics.counts.castle<2800&&castleDetail<14000){
+  castleDetail++;
+  const mode=castleDetail%4;
+  if(mode===0){
+    const interval=pierIntervals[castleDetail%pierIntervals.length],x=range(interval[0]+1,interval[1]-1),y=range(14,24);
+    box([x,y,11.18],[range(1,2.8),range(.7,1.8),.28],castleDetail%7===0?C.oxblood:C.brick);
+  }else if(mode===1){
+    const side=castleDetail%2?-1:1;
+    box([side*45.18,range(14,24),range(-30,8)],[.28,range(.7,1.8),range(1,2.8)],castleDetail%9===0?C.oxblood:C.brick);
+  }else if(mode===2){
+    box([range(-41,41),range(14,24),-33.18],[range(1,2.8),range(.7,1.8),.28],castleDetail%8===0?C.oxblood:C.brick);
+  }else{
+    const x=range(-14,14),y=range(30,35);
+    box([x,y,1.18],[range(1,2.4),.55,.28],castleDetail%6===0?C.band:C.oxblood);
+  }
+}
+// Railings and extra planks turn the two village walks into inhabited piers.
+let walkDetail=0;
+while(statics.counts.settlement<800&&walkDetail<6000){
+  walkDetail++;
+  const left=walkDetail%2===0,t=(walkDetail%31)/30;
+  const x=left?lerp(-67,-44,t):lerp(70,44,t),z=left?lerp(18,-4,t):lerp(8,-4,t);
+  const g=Math.max(1,groundAt(x,z)),a=Math.atan2(left?23:-26,left?-22:-12);
+  if(walkDetail%3===0) box([x,g+1.35,z],[.22,2.2,2.2],C.wood,'settlement','solid',null,[0,a,0]);
+  else box([x,g+.42,z],[3,.38,1.7],walkDetail%5===0?C.wood:C.pitch,'settlement','solid',null,[0,a,0]);
+}
+// Lily groups in the narrow creeks, safely outside the three sail lanes.
+let lilyDetail=0;
+while(statics.counts.water<600&&lilyDetail<5000){
+  lilyDetail++;
+  const z=range(-90,92),side=lilyDetail%2?-1:1;
+  const cx=side<0?-49+8*Math.sin(z*.065+1.4):49+8*Math.sin(z*.058-.8);
+  const x=cx+range(-.8,.8);
+  if(inCastle(x,z,2)||channelDistance(x,z)<4) continue;
+  box([x,.18,z],[range(1,2.4),.16,range(1,2.4)],lilyDetail%4===0?C.jade:C.middle,'water');
+  if(lilyDetail%6===0) box([x,.31,z],[.5,.22,.5],C.coral,'water');
+}
+// Distant flooded silhouettes break the fog horizon without a visible earth
+// foundation; white marsh flowers and reed tips finish the detail allowance.
+let flowerDetail=0,silhouetteCount=0;
+while(statics.counts.detail<1000&&flowerDetail<8000){
+  if(silhouetteCount<70){
+    silhouetteCount++;
+    const x=range(-220,220),z=range(-150,-112),h=range(13,27);
+    statics.add([x,h*.35,z],[1.2,h*.7,1.2],color(C.bark),'detail');
+    statics.add([x,h*.72,z],[range(10,18),range(4,7),range(7,13)],color(C.deep),'detail');
+    statics.add([x+h*.08,h*.91,z],[range(6,12),range(3,6),range(5,10)],color(C.middle),'detail');
+    continue;
+  }
+  flowerDetail++;
+  const x=range(-96,96),z=range(-96,96);
+  if(!isLand(x,z)||inCastle(x,z,2)||channelDistance(x,z)<4||creekDistance(x,z)<2) continue;
+  const g=terrainHeight(x,z);
+  statics.add([x,g+.8,z],[.16,1.6,.16],color(C.moss),'detail');
+  statics.add([x,g+1.7,z],[.48,.28,.48],color(flowerDetail%4===0?C.white:C.lime),'detail');
+}
+
+// Finalize the static batches only after every terrain, tree and landmark has
+// been registered; their instance counts are the actual static budget.
+staticSolid=statics.make('solid',new THREE.MeshLambertMaterial({color:0xffffff}));
+staticGlow=statics.make('glow',new THREE.MeshBasicMaterial({color:0xffffff,fog:true}));
+staticStars=statics.make('stars',new THREE.MeshBasicMaterial({color:0xffffff,fog:false}));
+
+// Dynamic fleet and creature pools.  Capacities total exactly 1,200 moving boxes.
+const boats=[];
+for(let lane=0;lane<3;lane++){
+  const flagship={lane,kind:'flagship',skiff:0};
+  boats.push(flagship);
+  for(let s=0;s<2;s++) boats.push({lane,kind:'skiff',skiff:s});
+}
+const sailColors=[C.vermilion,C.saffron,C.vermilion];
+function boatState(b,voyage,sailP,elapsed){
+  const lane=b.lane;
+  let z,x;
+  if(b.kind==='flagship'){
+    z=lerp(18,62,voyage); x=laneCentres(z)[lane];
+  }else{
+    const targetZ=b.skiff===0?30:42;
+    const startZ=12+b.skiff*2;
+    const travel=smooth(voyage/.72);
+    z=lerp(startZ,targetZ,travel);
+    const cx=laneCentres(z)[lane];
+    const offset=9*smooth((z-25)/5)*(b.skiff===0?-1:1);
+    x=cx+offset;
+  }
+  const rock=Math.sin(elapsed*1.7+lane*2+b.skiff)*.018*(b.kind==='flagship'?1:.5);
+  return {x,z,rock};
+}
+function dynBox(batch,p,s,c,rot=null){ batch.add(p,s,c,rot); }
+function addSail(batch,x,z,headY,width,height,cloth,p,diamond=true,striped=false){
+  const rows=striped?7:15;
+  const rowH=height/rows;
+  for(let r=0;r<rows;r++){
+    const rp=clamp((p*1.35-r*.018)/.72);
+    const topNarrow=striped?0:Math.max(0,4-r)*1.5;
+    const w=(width-topNarrow)*(striped?1:.25+.75*rp);
+    const y=headY-r*rowH*rp+(1-rp)*r*.035;
+    const c=striped?(r%2?C.vanilla:cloth):color(cloth,.025);
+    // Even furled courses remain in the pool as a tight, stepped roll.
+    dynBox(batch,[x,y,z],[w,rowH*(.18+.82*rp),.38],c);
+  }
+  // Tight roll at the head remains visible while the cloth is furled.
+  dynBox(batch,[x,headY+.35,z],[width*.48,.75,.75],color(cloth,.02));
+  if(diamond&&p>.28){
+    const dp=smooth((p-.28)/.72),cy=headY-height*.52;
+    const widths=[2,4,6,4,2];
+    for(let k=0;k<5;k++) dynBox(batch,[x,cy+(2-k)*1.05,z+.24],[widths[k]*dp,.9,.22],C.vanilla);
+  }
+}
+function addWake(batch,x,z,voyage,lane){
+  if(voyage<.03) return;
+  const alpha=clamp(voyage*2);
+  for(let k=0;k<4;k++){
+    const side=k%2?-1:1, row=Math.floor(k/2);
+    const zz=z-7-row*3.2,xx=x+side*(1.5+row*1.8);
+    dynBox(movingGlow,[xx,.13,zz],[1.1+row,.12,3.2],mixColor(C.water,C.jade,.65*alpha));
+  }
+}
+function updateFleet(voyage,sailP,elapsed,night){
+  for(const b of boats){
+    const st=boatState(b,voyage,sailP,elapsed),{x,z,rock}=st;
+    if(b.kind==='flagship'){
+      // Thirteen-unit black barge with a gold prow.
+      dynBox(movingSolid,[x,1.1,z],[5,1.5,13],C.black,[0,0,rock]);
+      dynBox(movingSolid,[x,1.45,z+5.7],[3.4,.8,2.2],C.gold,[0,0,rock]);
+      dynBox(movingSolid,[x,1.7,z-5.8],[4.2,.7,1.5],C.pitch,[0,0,rock]);
+      dynBox(movingSolid,[x,2,z],[4.4,.35,10],C.wood);
+      dynBox(movingSolid,[x,11,z],[.65,18,.65],C.pitch);
+      addSail(movingSolid,x,z,20,14,15,sailColors[b.lane],sailP,true,false);
+      if(night>.12&&sailP>.65)for(let r=0;r<5;r++){
+        const glowCloth=new THREE.Color(sailColors[b.lane]).multiplyScalar(.35+.25*night);
+        dynBox(movingGlow,[x,18-r*2.5,z+.25],[(12-Math.abs(r-2)*1.2)*sailP,.32,.18],glowCloth);
+      }
+      // Warm lantern inside the cloth after dusk.
+      if(night>.12) dynBox(movingGlow,[x,10,z+.35],[1.1,1.3,.35],mixColor(0x6b4932,0xffb526,night));
+      addWake(movingGlow,x,z,voyage,b.lane);
+      if(night>.1)for(let r=0;r<3;r++) dynBox(movingGlow,[x+(r-1)*1.2,.14,z-4-r*2],[1.4+r*.5,.12,1.2],mixColor(C.water,0xffb526,night));
+      // A small pennant, pooled in the moving atmosphere allocation.
+      if(night>.05) dynBox(movingGlow,[x+1.4,20.4,z],[2.4,.65,.25],mixColor(C.pitch,C.vermilion,night));
+    }else{
+      dynBox(movingSolid,[x,.75,z],[4,1,7],C.black,[0,0,rock]);
+      dynBox(movingSolid,[x,1.1,z+3],[2.5,.55,1.4],C.gold);
+      dynBox(movingSolid,[x,4.5,z],[.45,7,.45],C.pitch);
+      addSail(movingSolid,x,z,8,4,6,sailColors[b.lane],sailP,false,true);
+      addWake(movingGlow,x,z,voyage,b.lane);
+      if(night>.1) dynBox(movingGlow,[x,.14,z-4],[2.2,.12,1.1],mixColor(C.water,0xffb526,night));
+    }
+  }
+}
+
+// Herons, frogs, ferrymen and tiny guards share the creature pool.
+function updateCreatures(elapsed,night){
+  for(let k=0;k<5;k++){
+    const t=elapsed*.11+k*1.37, x=Math.sin(t)*58+(k-2)*9, z=-8+Math.cos(t*.83)*48, y=22+k*2+Math.sin(elapsed*1.4+k)*2;
+    const flap=Math.sin(elapsed*5+k)*.65;
+    dynBox(movingSolid,[x,y,z],[2.4,1.1,1.1],0x6f8790,[0,0,flap*.15]);
+    dynBox(movingSolid,[x+1.3,y+1.4,z],[.65,3,.65],0xb7c6bd);
+    dynBox(movingSolid,[x+1.5,y+3,z],[1.1,.8,1],0xd8dfc8);
+    dynBox(movingSolid,[x+2.2,y+3,z],[1.4,.25,.3],C.gold);
+    dynBox(movingSolid,[x-.2,y+.2,z-1.8],[1,.25,4],0x9db4b3,[flap,0,0]);
+    dynBox(movingSolid,[x-.2,y+.2,z+1.8],[1,.25,4],0x9db4b3,[-flap,0,0]);
+  }
+  for(let k=0;k<8;k++){
+    const x=(k%2?-1:1)*rangeStatic(k*3.1,48,75),z=20+(k%4)*15;
+    const jump=Math.max(0,Math.sin(elapsed*2.2+k*1.7));
+    const y=.5+jump*3;
+    dynBox(movingSolid,[x,y,z],[1.1,.7,1.3],0x59794b);
+    dynBox(movingSolid,[x-.35,y+.45,z+.45],[.25,.25,.25],C.gold);
+    dynBox(movingSolid,[x+.35,y+.45,z+.45],[.25,.25,.25],C.gold);
+  }
+  // Two ferrymen pole beneath the village walks.
+  for(let k=0;k<2;k++){
+    const x=k?62:-59,z=k?12:22,y=3.2;
+    dynBox(movingSolid,[x,y,z],[1,2.8,1],C.pitch);
+    dynBox(movingSolid,[x,y+2,z],[.8,.8,.8],C.knee);
+    dynBox(movingSolid,[x+.7,y+1,z],[.25,5,.25],C.wood,[0,0,.35]);
+    dynBox(movingSolid,[x,y-.5,z+2],[2,.5,5],C.pitch);
+  }
+  // Guards cross the pale screen above the gates.
+  for(let k=0;k<2;k++){
+    const x=((elapsed*3+k*37)%76)-38;
+    dynBox(movingSolid,[x,29.5,12],[.8,2,.8],k?C.oxblood:C.brick);
+    dynBox(movingSolid,[x,31,12],[.65,.65,.65],C.band);
+    dynBox(movingSolid,[x+.7,29.5,12],[.2,2.5,.2],C.gold);
+  }
+}
+function rangeStatic(k,a,b){ return a+(b-a)*((Math.sin(k*91.17)*.5+.5)); }
+
+// Dynamic atmosphere: ripples, fireflies, pennants and thin mist strips.
+function updateAtmosphere(elapsed,night){
+  // Ripples are flat staggered bars, never spray.
+  for(let k=0;k<42;k++){
+    const z=18+(k*13%76),lane=k%3,cx=laneCentres(z)[lane],side=k%2?-1:1;
+    const x=cx+side*rangeStatic(k+4,2,laneHalf(z)-2);
+    const pulse=.5+.5*Math.sin(elapsed*1.8+k);
+    dynBox(movingGlow,[x,.12,z],[1.5+pulse*2,.1,.35],mixColor(C.water,C.jade,.35+pulse*.25));
+  }
+  // Small sky-coloured flecks slide downstream on every lane.
+  for(let k=0;k<18;k++){
+    const z=14+((elapsed*2.4+k*5.7)%82+82)%82,lane=k%3;
+    const x=laneCentres(z)[lane]+Math.sin(k*2.3)*2;
+    dynBox(movingGlow,[x,.16,z],[.55,.1,.9],mixColor(0xb5dac2,0x8fb8ff,night));
+  }
+  // Fireflies stay under the trees and away from the brickwork.
+  if(night>.18)for(let k=0;k<38;k++){
+    const x=rangeStatic(k+20,-92,92),z=rangeStatic(k+40,-90,90);
+    if(inCastle(x,z,5)||channelDistance(x,z)<2) continue;
+    const y=3+rangeStatic(k+60,0,8)+Math.sin(elapsed*1.3+k)*.5;
+    dynBox(movingGlow,[x,y,z],[.35,.35,.35],mixColor(0x3c4935,0xffedac,night));
+  }
+  // Thin translucent strips between distant trunks; the three lanes stay clear.
+  for(let k=0;k<34;k++){
+    const z=-88+(k*17%176),side=k%2?-1:1,x=side*rangeStatic(k+2,48,94);
+    const y=4+(k%5)*1.1;
+    if(channelDistance(x,z)<5||inCastle(x,z,2)) continue;
+    dynBox(movingMist,[x+Math.sin(elapsed*.08+k)*3,y,z],[rangeStatic(k+8,8,20),.35,1.2],mixColor(0x52598e,0xb5dac2,1-night));
+  }
+}
+
+// Time, lighting and UI.  Time only changes during an explicit three-second ease.
+const params=new URLSearchParams(location.search);
+const rawTime=params.get('time'),parsedTime=rawTime===null ? .5 : Number(rawTime);
+let time=Number.isFinite(parsedTime)?clamp(parsedTime,0,1):.5;
+let timeStart=time,timeEnd=time,timeTransitionStart=-1,timeTransitionDuration=3;
+let sailMode='idle',sailStart=0,sailVoyage=0,sailProgress=0,sailActive=false;
+let returnVoyage=0,returnProgress=0;
+let autoOrbit=false;
+const sailButton=document.getElementById('sailButton');
+const dayButton=document.getElementById('dayButton');
+const orbitButton=document.getElementById('orbitButton');
+const timeReadout=document.getElementById('timeReadout');
+function isDay(t){ return t>=.25&&t<=.75; }
+function updateTimeUI(){
+  const hours=(time*24)%24,hh=Math.floor(hours),mm=Math.floor((hours-hh)*60);
+  timeReadout.textContent=`${String(hh).padStart(2,'0')}:${String(mm).padStart(2,'0')} · HIGH WATER`;
+  dayButton.classList.toggle('active',!isDay(time));
+  sailButton.classList.toggle('active',sailActive||sailMode!=='idle');
+  orbitButton.classList.toggle('active',autoOrbit);
+}
+function beginTimeToggle(){
+  const now=performance.now()/1000;
+  timeStart=time;
+  if(isDay(time)) timeEnd=time>=.5?1:0;
+  else timeEnd=.5;
+  timeTransitionStart=now; timeTransitionDuration=3;
+}
+sailButton.addEventListener('click',()=>{
+  const now=performance.now()/1000;
+  if(sailMode==='idle'&&!sailActive){ sailMode='deploy'; sailStart=now; sailVoyage=0; sailProgress=0; sailActive=true; }
+  else { returnVoyage=sailVoyage; returnProgress=sailProgress; sailMode='return'; sailStart=now; sailActive=false; }
+  updateTimeUI();
+});
+dayButton.addEventListener('click',beginTimeToggle);
+orbitButton.addEventListener('click',()=>{ autoOrbit=!autoOrbit; controls.autoRotate=autoOrbit; updateTimeUI(); });
+controls.addEventListener('start',()=>{ if(autoOrbit){autoOrbit=false;controls.autoRotate=false;updateTimeUI();} });
+
+function updateLighting(t){
+  const d=.5-.5*Math.cos(2*Math.PI*t);
+  const night=1-smooth((d-.12)/.68);
+  const evening=Math.exp(-Math.pow((t-.73)/.105,2));
+  const top=mixColor(0x0c0e25,0x202948,d);
+  const bottom=mixColor(0x263956,0xb5dac2,d);
+  if(evening>.02) bottom.lerp(new THREE.Color(0xf2b58e),evening*.34);
+  document.body.style.background=`linear-gradient(180deg,${top.getStyle()} 0%,${bottom.getStyle()} 100%)`;
+  scene.fog.color.copy(bottom).lerp(top,.18);
+  key.color.copy(mixColor(0x94baff,0xffe0ad,d));
+  if(evening>.02) key.color.lerp(new THREE.Color(0xff9a68),evening*.8);
+  key.intensity=lerp(.62,2.2,d);
+  key.position.set(lerp(-100,-140,d),lerp(45,140,d),lerp(-80,90,d));
+  hemi.color.copy(mixColor(0x52598e,0xc1cced,d));
+  hemi.groundColor.copy(mixColor(0x292234,0x967862,d));
+  hemi.intensity=lerp(.52,1.4,d);
+  // Bake the day/night colour of pinpoints and reflections into instance colours.
+  for(const groupName of ['glow','stars']){
+    const mesh=groupName==='glow'?staticGlow:staticStars,items=statics.groups[groupName];
+    items.forEach((it,i)=>{
+      const c=it.night?it.c.clone().lerp(it.night,night):it.c;
+      mesh.setColorAt(i,c);
+    });
+    if(mesh.instanceColor) mesh.instanceColor.needsUpdate=true;
+  }
+  staticStars.visible=night>.06;
+  staticStars.material.transparent=true;
+  staticStars.material.opacity=night;
+  return night;
+}
+
+let lastTime=performance.now()/1000,elapsed=0,lastNight=1;
+function frame(){
+  const now=performance.now()/1000,dt=Math.max(0,now-lastTime); lastTime=now; elapsed=now;
+  if(timeTransitionStart>=0){
+    const q=clamp((now-timeTransitionStart)/timeTransitionDuration);
+    time=lerp(timeStart,timeEnd,smooth(q));
+    if(q>=1){time=timeEnd;timeTransitionStart=-1;}
+    updateTimeUI();
+  }
+  // Fleet timeline: deployment opens quickly while the hulls sample the lanes.
+  let voyage=0,sp=0;
+  if(sailMode==='deploy'){
+    const t=now-sailStart;
+    voyage=smooth(t/3.2); sp=clamp(t/1.15);
+    if(t>=3.2){ sailMode='idle'; sailVoyage=1; sailProgress=1; voyage=1;sp=1; }
+  }else if(sailMode==='return'){
+    const t=now-sailStart,q=smooth(t/3.5);
+    voyage=returnVoyage*(1-q); sp=returnProgress*(1-q);
+    sailVoyage=voyage; sailProgress=sp;
+    if(t>=3.5){ sailMode='idle';sailVoyage=0;sailProgress=0;voyage=0;sp=0;updateTimeUI(); }
+  }else if(sailActive){ voyage=1;sp=1; }
+  if(sailMode==='deploy'){ sailVoyage=voyage;sailProgress=sp; }
+  const night=updateLighting(time); lastNight=night;
+  movingSolid.begin();movingGlow.begin();movingMist.begin();
+  updateFleet(voyage,sp,elapsed,night);
+  updateCreatures(elapsed,night);
+  updateAtmosphere(elapsed,night);
+  movingSolid.end();movingGlow.end();movingMist.end();
+  controls.update(dt);
+  const dist=camera.position.distanceTo(controls.target),shift=dist-baseDistance;
+  scene.fog.near=230+shift;scene.fog.far=365+shift;
+  renderer.render(scene,camera);
+  requestAnimationFrame(frame);
+}
+
+window.addEventListener('resize',()=>{
+  camera.aspect=window.innerWidth/window.innerHeight;camera.updateProjectionMatrix();
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2));renderer.setSize(window.innerWidth,window.innerHeight,false);
+});
+updateTimeUI();
+updateLighting(time);
+// Initial moving count is measured after one complete pool update.
+movingSolid.begin();movingGlow.begin();movingMist.begin();updateFleet(0,0,0,1);updateCreatures(0,1);updateAtmosphere(0,1);movingSolid.end();movingGlow.end();movingMist.end();
+const movingCount=movingSolid.n+movingGlow.n+movingMist.n;
+console.info(`Reedrudder Castle — static: ${statics.total}, moving: ${movingCount}, total: ${statics.total+movingCount}`);
+console.info('Static by budget:',JSON.stringify(statics.counts),'moving capacities: 960 solids + 180 glows + 60 mist = 1200');
+// Named scene-graph layers are useful for inspection and keep the render
+// batches separate from the two-light rig without adding draw calls.
+const worldLayer=new THREE.Group(); worldLayer.name='voxel landscape'; scene.add(worldLayer); worldLayer.add(staticSolid);
+const windowLayer=new THREE.Group(); windowLayer.name='lit windows and reflections'; scene.add(windowLayer); windowLayer.add(staticGlow);
+const skyLayer=new THREE.Group(); skyLayer.name='stars'; scene.add(skyLayer); skyLayer.add(staticStars);
+const fleetLayer=new THREE.Group(); fleetLayer.name='fleet'; scene.add(fleetLayer); fleetLayer.add(movingSolid.mesh);
+const glowLayer=new THREE.Group(); glowLayer.name='moving lights and wakes'; scene.add(glowLayer); glowLayer.add(movingGlow.mesh);
+const mistLayer=new THREE.Group(); mistLayer.name='mist'; scene.add(mistLayer); mistLayer.add(movingMist.mesh);
+const lightLayer=new THREE.Group(); lightLayer.name='light rig'; scene.add(lightLayer); lightLayer.add(hemi,key);
+window.__diorama={scene,camera,renderer};
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

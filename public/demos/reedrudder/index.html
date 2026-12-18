@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reedrudder Castle: Mistral 5 Flash and Mistral 5 Nano</title>
+<meta name="description" content="Mistral 5 Flash and Mistral 5 Nano each built the Reedrudder Castle voxel landscape from the same prompt. Both builds run live here, at noon or at midnight.">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script>
+(function () {
+  var saved = null;
+  try { saved = localStorage.getItem('theme'); } catch (e) {}
+  var dark = saved === 'dark' || (saved !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+})();
+</script>
+<style>
+@font-face { font-family: 'Source Serif 4'; font-weight: 400; font-display: swap; src: url('fonts/source-serif-4-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Source Serif 4'; font-weight: 600; font-display: swap; src: url('fonts/source-serif-4-latin-600-normal.woff2') format('woff2'); }
+:root {
+  --page: #fbf8f2; --ink: #221f1c; --muted: #6f6a63; --rule: #e5dfd4;
+  --serif: 'Source Serif 4', Georgia, 'Times New Roman', serif;
+  color-scheme: light;
+}
+:root[data-theme="dark"] { --page: #1c1a17; --ink: #e9e3d8; --muted: #a39b8e; --rule: #38332d; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 19px/1.6 var(--serif); font-variant-numeric: lining-nums proportional-nums; }
+main { max-width: 1080px; margin: 0 auto; padding: 32px 24px 64px; }
+h1 { font-size: 32px; line-height: 1.2; font-weight: 600; margin: 0 0 20px; }
+p { margin: 0 0 12px; max-width: 72ch; }
+.muted { color: var(--muted); font-size: 16px; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0 0 12px; }
+.group { display: flex; flex-wrap: wrap; gap: 8px; }
+button {
+  font: 16px/1 var(--serif); color: var(--ink); background: transparent;
+  border: 1px solid var(--rule); padding: 10px 14px; cursor: pointer;
+}
+button:hover { border-color: var(--muted); }
+button[aria-pressed="true"] { border-color: var(--ink); background: var(--ink); color: var(--page); }
+#full { margin-left: auto; }
+a { color: var(--ink); }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.stage { position: relative; aspect-ratio: 16 / 9; background: #000; border: 1px solid var(--rule); margin-bottom: 24px; }
+.stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+</style>
+</head>
+<body>
+<main>
+<h1>Reedrudder Castle: Mistral 5 Flash and Mistral 5 Nano</h1>
+<div class="controls">
+  <div class="group" id="builds" role="group" aria-label="Build">
+    <button type="button" data-k="flash">Mistral 5 Flash</button>
+    <button type="button" data-k="nano">Mistral 5 Nano</button>
+  </div>
+  <div class="group" id="times" role="group" aria-label="Time of day">
+    <button type="button" data-t="0.5">Noon</button>
+    <button type="button" data-t="0">Midnight</button>
+  </div>
+  <button type="button" id="full">Full screen</button>
+</div>
+<div class="stage"><iframe id="view" title="Reedrudder Castle" allow="fullscreen"></iframe></div>
+<p>The pi coding agent 1.6.0 built these two pages from one prompt, a brief for the Reedrudder Castle voxel landscape in Three.js, once driven by Mistral 5 Flash and once by Mistral 5 Nano. Both models ran through OpenRouter, served by Mistral, with reasoning effort set to high. Each finished its page in a single run.</p>
+<p>The prompt describes high water in a summer cypress forest, with a brick castle on black piles straddling three waterways. It asks for a “Set sail” button that opens a fleet of nine boats out of the castle's shadow like a fan.</p>
+<p class="muted">Drag the scene to orbit it; over the scene the mouse wheel zooms. Each build is the agent's page as it wrote it, byte for byte, with Three.js r186 served beside it. Each also has a page of its own: <a href="flash.html">Mistral 5 Flash</a> and <a href="nano.html">Mistral 5 Nano</a>.</p>
+</main>
+<script>
+(function () {
+  var keys = ['flash', 'nano'];
+  var builds = document.getElementById('builds');
+  var times = document.getElementById('times');
+  var view = document.getElementById('view');
+  var build = keys[0], time = '0.5', loaded = false;
+  function load(url) {
+    // After the first load, replace the frame's page instead of adding a history entry,
+    // so the Back button leaves this page rather than stepping through the frame.
+    if (loaded) {
+      try { view.contentWindow.location.replace(url); return; } catch (e) {}
+    }
+    view.src = url;
+    loaded = true;
+  }
+  function show() {
+    builds.querySelectorAll('button').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.k === build)); });
+    times.querySelectorAll('button').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.t === time)); });
+    load(build + '.html?time=' + time);
+  }
+  function pick(k) {
+    build = keys.indexOf(k) >= 0 ? k : keys[0];
+    if (location.hash !== '#' + build) history.replaceState(null, '', '#' + build);
+    show();
+  }
+  builds.addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) pick(b.dataset.k); });
+  times.addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) { time = b.dataset.t; show(); } });
+  document.getElementById('full').addEventListener('click', function () { if (view.requestFullscreen) view.requestFullscreen().catch(function () {}); });
+  addEventListener('hashchange', function () { pick(location.hash.slice(1)); });
+  pick(location.hash.slice(1));
+})();
+</script>
+</body>
+</html>
